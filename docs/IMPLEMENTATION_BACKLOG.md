@@ -1,5 +1,17 @@
 # Implementation Backlog — Endpoint Intelligence
 
+> **Governing document:** `SOURCE_OF_TRUTH.md` (pinned by Abdullah
+> 2026-12-13). Workstream naming follows plan §20 (A–O): A Repository &
+> Governance, B Domain Foundation, C Windows Service, D Telemetry,
+> E Event Processing, F Process Intelligence, G Network Intelligence,
+> H File & System Intelligence, I Historical Intelligence,
+> J Graph Intelligence, K Analytics & Detection, L AI Integration,
+> M Control & Policy, N Desktop Experience, O Release. The numbered
+> sections below predate the pinned plan and map onto A–O approximately
+> (1≈C, 2≈B/C, 3≈B, 4–5≈E, 6≈D/F/G, 7≈N, 8≈E/K, 9≈J, 10≈H,
+> 11≈K, 12≈K, 13≈K, 14≈L, 15≈M, 16≈O, 17≈A); full reconciliation is
+> round-1 work, and the pinned plan wins on any conflict.
+
 Workstreams with dependency-aware tasks. **No time-based phases**: order is
 determined by dependencies (`DEPENDENCY_GRAPH.md`), not calendar estimates.
 The MVP slice (confirmed 2026-12-13) comes first; deferred items are marked

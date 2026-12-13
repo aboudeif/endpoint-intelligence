@@ -15,6 +15,11 @@ Project ID: **OSP-2026-006** (open-source manager registry).
 Repository: `aboudeif/endpoint-intelligence` (public).
 License: **Apache-2.0**.
 
+> **Governing document:** [`docs/SOURCE_OF_TRUTH.md`](docs/SOURCE_OF_TRUTH.md)
+> — the comprehensive plan pinned by Abdullah on 2026-12-13 as the source of
+> truth for this project. It supersedes earlier directive summaries where
+> they differ. The mockup in `docs/mockups/` is the visual contract.
+
 ## Status: early / foundation — no code yet
 
 This repository currently contains **foundation documentation only**. There is

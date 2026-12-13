@@ -1,0 +1,45 @@
+# Execution Log — Endpoint Intelligence
+
+Chronological record of completed work units. Each entry states what was
+done, what was verified, and what remains open. Entries are added when work
+completes, not when it starts. Current state lives in `EXECUTION_STATE.md`;
+this file is the history behind it.
+
+## 2026-12-13 — Phase 0 setup (foundation)
+
+- **Decisions confirmed by Abdullah:** repository
+  `aboudeif/endpoint-intelligence` (public), Apache-2.0, open-source manager
+  project **OSP-2026-006** (Drive folder + registry row), MVP slice =
+  Windows Service + process/network collectors + SQLite event store +
+  named-pipe IPC + Tauri UI (process graph / connections / timeline per the
+  Arabic RTL mockup). WFP control, AI, DuckDB/Parquet, and file/registry
+  collectors deferred to later workstreams.
+- **Delivered:** repository seeded with README (mockup as visual contract,
+  honest "no code yet" status), LICENSE, and the foundation documentation
+  set in `docs/`; Drive folder `PROJECT-006-Endpoint-Intelligence` with
+  Technical Requirements + docs 01–03, byte-verified; registry row 6
+  (In Progress / Discovery/Foundation, 5%, v0.0.0).
+- **Verified:** repository visibility, license detection, About/topics, and
+  HEAD read back from GitHub; Drive uploads byte-verified; registry row read
+  back. §6 compliance check passed for the documentation set.
+- **Not done / open:** no code, no build, no CI, no release. Implementation
+  round 1 (scaffolding, IPC contract, SQLite schema, service skeleton,
+  `windows-latest` CI) awaits Abdullah's go-ahead. Windows-behaviour
+  verification requires CI + a real Windows 11 machine; the Linux
+  development VM cannot verify the service, ETW, IP Helper, or WFP.
+
+## 2026-12-13 — Comprehensive plan pinned as source of truth
+
+- **Decision by Abdullah:** the comprehensive plan (Product Vision, System
+  Architecture & Engineering Execution Plan, 27 sections) is the governing
+  source of truth, superseding the earlier directive summary where they
+  differ. Saved verbatim as `docs/SOURCE_OF_TRUTH.md`; the mockup remains
+  the visual contract.
+- **Delivered:** `SOURCE_OF_TRUTH.md` added; governance set completed to
+  the 14 documents required by plan §21 (`EXECUTION_LOG.md`,
+  `TECHNICAL_DEBT.md`, `RELEASE_READINESS.md` added); governing-document
+  references added to README, charter, architecture baseline, and backlog
+  (workstreams mapped to plan §20 A–O).
+- **Not done / open:** full backlog reconciliation against the pinned plan
+  is round-1 work. No code, no CI, no release; implementation round 1
+  still awaits Abdullah's go-ahead.

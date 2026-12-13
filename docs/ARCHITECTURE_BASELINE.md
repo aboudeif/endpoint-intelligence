@@ -1,7 +1,8 @@
 # Architecture Baseline — Endpoint Intelligence
 
-This document records the **mandatory** architecture from the project
-directive (2026-12-13). Deviations require an explicit decision recorded in
+This document records the **mandatory** architecture from the governing
+plan, `SOURCE_OF_TRUTH.md` (pinned by Abdullah 2026-12-13, superseding the
+earlier directive summary). Deviations require an explicit decision recorded in
 `PROJECT_CHARTER.md`, not silent drift. Nothing here is implemented yet; this
 is the baseline implementation must conform to.
 

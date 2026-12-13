@@ -1,6 +1,6 @@
 # Execution State — Endpoint Intelligence
 
-Last updated: 2026-12-13 (Phase 0 setup round).
+Last updated: 2026-12-13 (comprehensive plan pinned as source of truth).
 
 ## Current state
 
@@ -9,6 +9,10 @@ Last updated: 2026-12-13 (Phase 0 setup round).
 - Decisions confirmed 2026-12-13: repository `aboudeif/endpoint-intelligence`
   (public), Apache-2.0, open-source manager project **OSP-2026-006**, MVP
   slice as defined in `PROJECT_CHARTER.md` / `IMPLEMENTATION_BACKLOG.md`.
+- **Governing plan pinned 2026-12-13:** `docs/SOURCE_OF_TRUTH.md` (27
+  sections, verbatim) is the source of truth, superseding the earlier
+  directive summary. Governance set completed to the 14 documents of
+  plan §21. Awaiting Abdullah's go-ahead for implementation round 1.
 - Visual contract recorded: `docs/mockups/01-process-graph.png` (Arabic RTL
   process graph / connections / timeline).
 - Architecture baseline, contracts direction, module registry, test strategy,

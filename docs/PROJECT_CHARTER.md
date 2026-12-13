@@ -3,6 +3,10 @@
 Project ID: OSP-2026-006 · Repository: `aboudeif/endpoint-intelligence`
 (public) · License: Apache-2.0 · Platform: Windows 11 x64
 
+> **Governing document:** `SOURCE_OF_TRUTH.md` (same directory) — the
+> comprehensive plan pinned by Abdullah on 2026-12-13. This charter is
+> subordinate to it; where they differ, the pinned plan wins.
+
 ## Purpose
 
 Give the owner of a Windows 11 machine a truthful, understandable record of
