@@ -4,9 +4,9 @@
 //! All `unsafe` is confined here.
 
 use super::*;
-use std::sync::atomic::Ordering;
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
+use std::sync::atomic::Ordering;
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL};
 use windows::Win32::Security::Authorization::{
