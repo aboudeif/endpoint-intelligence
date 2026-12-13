@@ -79,7 +79,7 @@ fn unescape_xml(s: &str) -> String {
 }
 
 /// Text between `<tag...>` and `</tag>` (first occurrence).
-fn element_text<'a>(xml: &'a str, tag: &str) -> Option<String> {
+fn element_text(xml: &str, tag: &str) -> Option<String> {
     let open = format!("<{tag}");
     let start = xml.find(&open)? + open.len();
     let after_open = &xml[start..];
@@ -92,7 +92,7 @@ fn element_text<'a>(xml: &'a str, tag: &str) -> Option<String> {
     Some(unescape_xml(body[..end].trim()))
 }
 
-fn attribute<'a>(xml: &'a str, element: &str, attr: &str) -> Option<String> {
+fn attribute(xml: &str, element: &str, attr: &str) -> Option<String> {
     let start = xml.find(&format!("<{element}"))?;
     let rest = &xml[start..];
     let end = rest.find('>')?;

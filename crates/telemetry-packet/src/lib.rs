@@ -41,13 +41,13 @@ pub fn parse_pktmon_output(output: &str) -> PacketCounters {
         let lower = line.to_ascii_lowercase();
         let number = line
             .split(|c: char| !(c.is_ascii_digit() || c == ','))
-            .filter(|s| s.chars().any(|c| c.is_ascii_digit()))
-            .last()
+            .rfind(|s| s.chars().any(|c| c.is_ascii_digit()))
             .and_then(|s| s.replace(',', "").parse::<u64>().ok());
-        if lower.contains("packet") && (lower.contains("captured") || lower.contains("count")) {
-            if captured.is_none() {
-                captured = number;
-            }
+        if lower.contains("packet")
+            && (lower.contains("captured") || lower.contains("count"))
+            && captured.is_none()
+        {
+            captured = number;
         }
         if lower.contains("drop") && dropped.is_none() {
             dropped = number;

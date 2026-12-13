@@ -575,7 +575,7 @@ impl ReplaySession {
     }
 
     /// Advance one event; `None` at the end (cursor stays on the last).
-    pub fn next(&mut self) -> Option<&EventEnvelope> {
+    pub fn next_event(&mut self) -> Option<&EventEnvelope> {
         let next = match self.cursor {
             None => 0,
             Some(i) => i + 1,
@@ -823,11 +823,11 @@ mod tests {
         let store = store_with_data();
         let mut replay = ReplaySession::from_store(&store, 0, 10_000).unwrap();
         assert_eq!(replay.len(), 4);
-        assert_eq!(replay.next().unwrap().event_id, "ev1");
-        assert_eq!(replay.next().unwrap().event_id, "ev-other");
+        assert_eq!(replay.next_event().unwrap().event_id, "ev1");
+        assert_eq!(replay.next_event().unwrap().event_id, "ev-other");
         assert_eq!(replay.prev().unwrap().event_id, "ev1");
         assert_eq!(replay.seek(8_500).unwrap().event_id, "ev3");
-        assert!(replay.next().is_none());
+        assert!(replay.next_event().is_none());
         assert_eq!(replay.events_up_to_cursor().len(), 4);
         assert!(replay.seek(999_999).is_none());
     }

@@ -107,8 +107,10 @@ impl AgentRuntime {
             )
         } else {
             let paths: Vec<PathBuf> = config.file_watch_paths.iter().map(PathBuf::from).collect();
-            let mut file_config = FileCollectorConfig::default();
-            file_config.host_id = host_id.clone();
+            let file_config = FileCollectorConfig {
+                host_id: host_id.clone(),
+                ..Default::default()
+            };
             match FileCollector::with_config(paths, profile, file_config) {
                 Ok(collector) => {
                     let status = if collector.unwatched_paths.is_empty() {
@@ -123,8 +125,10 @@ impl AgentRuntime {
         };
 
         let registry = if settings.registry_events {
-            let mut file_config = FileCollectorConfig::default();
-            file_config.host_id = host_id.clone();
+            let file_config = FileCollectorConfig {
+                host_id: host_id.clone(),
+                ..Default::default()
+            };
             Some(RegistryCollector::new(
                 REGISTRY_WATCH_KEYS.iter().map(|s| s.to_string()).collect(),
                 file_config,
@@ -135,8 +139,10 @@ impl AgentRuntime {
 
         let packet_path =
             PathBuf::from(&config.data_dir).join(ei_telemetry_packet::DEFAULT_CAPTURE_FILE);
-        let mut system_config = SystemCollectorConfig::default();
-        system_config.host_id = host_id.clone();
+        let system_config = SystemCollectorConfig {
+            host_id: host_id.clone(),
+            ..Default::default()
+        };
 
         Ok(Self {
             process: ProcessCollector::new(host_id.clone()),
@@ -803,12 +809,14 @@ mod tests {
     use super::*;
 
     fn runtime() -> AgentRuntime {
-        let mut config = AppConfig::default();
-        config.data_dir = std::env::temp_dir()
-            .join("ei-runtime-test")
-            .to_string_lossy()
-            .into_owned();
-        config.database_path = ":memory:".into();
+        let config = AppConfig {
+            data_dir: std::env::temp_dir()
+                .join("ei-runtime-test")
+                .to_string_lossy()
+                .into_owned(),
+            database_path: ":memory:".into(),
+            ..Default::default()
+        };
         AgentRuntime::with_store(config, EventStore::open_in_memory().unwrap()).unwrap()
     }
 

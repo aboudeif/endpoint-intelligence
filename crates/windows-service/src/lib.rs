@@ -15,7 +15,7 @@ use ei_ipc_server::{
 };
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 /// SCM service name / display name (data, defined once).
@@ -444,8 +444,10 @@ mod tests {
 
     #[test]
     fn connection_requires_handshake_and_answers_query() {
-        let mut config = AppConfig::default();
-        config.database_path = ":memory:".into();
+        let config = AppConfig {
+            database_path: ":memory:".into(),
+            ..Default::default()
+        };
         let runtime = Arc::new(Mutex::new(
             AgentRuntime::with_store(
                 config,

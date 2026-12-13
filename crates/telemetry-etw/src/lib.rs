@@ -142,6 +142,7 @@ pub fn map_events(raw: Vec<RawEtwEvent>, host_id: &str, observed_at: i64) -> Vec
 
 /// ETW session collector. On Windows the session starts lazily on first
 /// poll; `stop` (also on drop) ends it cleanly.
+#[cfg_attr(not(windows), allow(dead_code))] // fields used by the Windows session path
 pub struct EtwCollector {
     host_id: String,
     session_name: String,
@@ -231,7 +232,7 @@ impl Collector for EtwCollector {
                 "ETW real-time sessions require Windows; this platform has no ETW collector",
             );
             self.health.record_error(now, &e);
-            return Err(e);
+            Err(e)
         }
         #[cfg(windows)]
         {

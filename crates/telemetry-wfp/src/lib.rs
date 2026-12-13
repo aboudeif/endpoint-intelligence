@@ -135,6 +135,7 @@ pub fn probe_engine() -> CollectorResult<()> {
     }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))] // fields used by the Windows subscription path
 pub struct WfpCollector {
     host_id: String,
     enabled: bool,

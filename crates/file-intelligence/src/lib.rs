@@ -936,8 +936,10 @@ mod tests {
     #[test]
     fn watcher_observes_creation_with_unknown_attribution() {
         let dir = temp_dir("watch");
-        let mut config = FileCollectorConfig::default();
-        config.poll_fallback_interval_ms = 50;
+        let config = FileCollectorConfig {
+            poll_fallback_interval_ms: 50,
+            ..Default::default()
+        };
         let mut collector =
             FileCollector::with_config(vec![dir.clone()], CollectionProfile::Deep, config).unwrap();
         // notify is asynchronous and watcher registration can race the

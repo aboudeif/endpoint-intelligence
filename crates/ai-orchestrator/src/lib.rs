@@ -299,8 +299,7 @@ fn redact_windows_paths(text: &str) -> String {
 fn redact_unix_home_paths(text: &str) -> String {
     let mut out = text.to_string();
     for marker in ["/home/", "/Users/"] {
-        loop {
-            let Some(start) = out.find(marker) else { break };
+        while let Some(start) = out.find(marker) {
             let rest = &out[start + marker.len()..];
             let end = rest
                 .find(|c: char| !(c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-')))
