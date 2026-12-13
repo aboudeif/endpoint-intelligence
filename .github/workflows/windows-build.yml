@@ -1,0 +1,77 @@
+name: Windows build (alpha package)
+
+# Builds the ready-to-download Windows alpha package (service + desktop)
+# on windows-latest and, when requested, publishes it as a GitHub
+# prerelease. Artifacts are UNSIGNED (no code-signing certificate yet);
+# see infrastructure/signing/README.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version (tag becomes v<version>)"
+        required: true
+        default: "0.1.0-alpha"
+      publish_release:
+        description: "Publish/update the GitHub prerelease"
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  build:
+    name: Build and package (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build frontend for Tauri
+        run: |
+          npm ci
+          npm run desktop:build
+      - name: Build release binaries (service, installer CLI, desktop)
+        run: cargo build --release -p ei-windows-service -p ei-service-installer -p endpoint-intelligence-desktop
+      - name: Package alpha zip
+        shell: pwsh
+        run: .\infrastructure\packaging\package-alpha.ps1 -Version "${{ inputs.version }}"
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: endpoint-intelligence-${{ inputs.version }}-windows-x64
+          path: |
+            dist/endpoint-intelligence-${{ inputs.version }}-windows-x64.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Publish GitHub prerelease
+        if: ${{ inputs.publish_release }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v${{ inputs.version }}"
+          $zip = "dist/endpoint-intelligence-${{ inputs.version }}-windows-x64.zip"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $zip dist/SHA256SUMS.txt --clobber
+            gh release edit $tag --prerelease --notes-file infrastructure/packaging/release-notes-alpha.md
+          } else {
+            gh release create $tag $zip dist/SHA256SUMS.txt --prerelease --title "Endpoint Intelligence ${{ inputs.version }} (Windows alpha)" --notes-file infrastructure/packaging/release-notes-alpha.md
+          }
+          if ($LASTEXITCODE -ne 0) { throw "release publish failed" }
