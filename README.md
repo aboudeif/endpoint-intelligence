@@ -20,18 +20,33 @@ License: **Apache-2.0**.
 > truth for this project. It supersedes earlier directive summaries where
 > they differ. The mockup in `docs/mockups/` is the visual contract.
 
-## Status: early / foundation — no code yet
+## Status: implementation round 1 landed — real-Windows verification pending
 
-This repository currently contains **foundation documentation only**. There is
-no implementation, no buildable application, and no tested feature. Anything
-described below as planned, deferred, or designed is exactly that: a design
-commitment recorded before implementation, not a claim about working software.
+The full workstream set A–O from the pinned plan is implemented in code:
+Rust Windows Service + agent runtime, ETW/IP Helper/WFP/packet/Sysmon/file/
+registry/system collectors, SQLite event store, DuckDB analytics + Parquet
+export, detection + investigation engines, AI orchestrator with prompt
+generator, WFP control engine with approval workflow, and the Tauri desktop
+workspace (ribbon, topology canvas, details panel, timeline dock, AI
+Insights) in Arabic and English.
+
+Honest verification state: pure logic is unit-tested, the frontend is
+typechecked/tested/built, and Windows-target code is compile-checked.
+Windows-native runtime behaviour (ETW sessions, IP Helper tables, WFP,
+named-pipe ACLs, SCM lifecycle) can only be proven on a real Windows 11
+machine — see `docs/05-testing-verification.md` for the checklist. Nothing
+here claims proof that was not executed. Observation is the default;
+control, cloud AI, packet capture, WFP observation and Sysmon are off by
+default and require explicit opt-in. Release artifacts are currently
+unsigned (see `infrastructure/signing/`).
 
 Current state is tracked in [docs/EXECUTION_STATE.md](docs/EXECUTION_STATE.md).
 
 ## Visual direction
 
-The agreed UI reference is an Arabic RTL desktop interface: a process graph
+The agreed UI reference is the English ribbon workspace in
+`docs/mockups/02-main-workspace.png`, with the Arabic RTL interface of
+mockup 01 as the RTL reference: a process graph
 (parent → child), per-process CPU/RAM/Disk sparklines, connections / files /
 resources / protocols panels for the selected process, and an activity
 timeline with playback. Top-level tabs: العمليات (Processes), الشبكة (Network),

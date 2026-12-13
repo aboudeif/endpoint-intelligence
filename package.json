@@ -1,0 +1,1 @@
+{"name":"endpoint-intelligence","private":true,"scripts":{"desktop:build":"npm run build --workspace apps/desktop","desktop:dev":"npm run dev --workspace apps/desktop","desktop:test":"npm run test --workspace apps/desktop","desktop:typecheck":"npm run typecheck --workspace apps/desktop"},"version":"0.1.0","workspaces":["apps/desktop"]}

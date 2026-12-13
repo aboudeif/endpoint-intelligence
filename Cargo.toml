@@ -1,0 +1,80 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/common",
+    "crates/configuration",
+    "crates/event-ingestion",
+    "crates/storage-sqlite",
+    "crates/ipc-server",
+    "crates/telemetry",
+    "crates/telemetry-etw",
+    "crates/telemetry-iphelper",
+    "crates/process-intelligence",
+    "crates/network-intelligence",
+    "crates/agent-runtime",
+    "crates/windows-service",
+    "crates/ai-orchestrator",
+    "crates/analytics-duckdb",
+    "crates/control-engine",
+    "crates/correlation-engine",
+    "crates/detection-engine",
+    "crates/event-normalizer",
+    "crates/file-intelligence",
+    "crates/graph-engine",
+    "crates/investigation-engine",
+    "crates/system-intelligence",
+    "crates/telemetry-packet",
+    "crates/telemetry-sysmon",
+    "crates/telemetry-wfp",
+    "apps/service-installer",
+    "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/aboudeif/endpoint-intelligence"
+rust-version = "1.85"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+prost = "0.13"
+bytes = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+tokio = { version = "1", features = ["full"] }
+toml = "0.8"
+sha2 = "0.10"
+hex = "0.4"
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Diagnostics_Etw",
+    "Win32_System_Threading",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Services",
+    "Win32_System_Pipes",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
+] }
+windows-service = "0.7"
+tauri = { version = "2", features = [] }
+tauri-build = { version = "2", features = [] }
+duckdb = { version = "1", features = ["bundled", "parquet"] }
+parquet = "53"
+arrow = "53"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+notify = "7"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

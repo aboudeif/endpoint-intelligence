@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "policy": "Read-only tools only (plan section 11.8). No shell, SQL, firewall, process-control or policy tools exist in the registry; enforcement is by absence and covered by tests in ei-ai-orchestrator.",
+  "tools": [
+    {"name": "get_process_details", "read_only": true, "arguments": {"process_instance_id": "string"}},
+    {"name": "get_process_tree", "read_only": true, "arguments": {"process_instance_id": "string"}},
+    {"name": "get_process_connections", "read_only": true, "arguments": {"process_instance_id": "string"}},
+    {"name": "get_process_file_activity", "read_only": true, "arguments": {"process_instance_id": "string?"}},
+    {"name": "get_dns_history", "read_only": true, "arguments": {"process_instance_id": "string?"}},
+    {"name": "get_socket_details", "read_only": true, "arguments": {"connection_id": "string"}},
+    {"name": "get_flow_statistics", "read_only": true, "arguments": {"process_instance_id": "string?"}},
+    {"name": "search_events", "read_only": true, "arguments": {"entity_id": "string?", "process_instance_id": "string?", "event_type": "string?", "since_ms": "integer?", "until_ms": "integer?", "contains": "string?", "limit": "integer?"}},
+    {"name": "get_process_timeline", "read_only": true, "arguments": {"process_instance_id": "string"}},
+    {"name": "investigate_entity", "read_only": true, "arguments": {"entity_id": "string"}},
+    {"name": "compare_process_behavior", "read_only": true, "arguments": {"process_instance_id": "string"}},
+    {"name": "get_system_resource_history", "read_only": true, "arguments": {"process_instance_id": "string?", "since_ms": "integer?", "until_ms": "integer?"}}
+  ],
+  "forbidden": ["execute_shell", "run_powershell", "execute_sql", "modify_firewall", "terminate_process", "block_connection", "allow_connection", "modify_policy", "delete_data"]
+}

@@ -1,0 +1,27 @@
+[package]
+name = "endpoint-intelligence-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Endpoint Intelligence desktop UI (Tauri shell over the service named pipe)"
+
+[lib]
+name = "endpoint_intelligence_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { workspace = true }
+
+[dependencies]
+tauri = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+prost = { workspace = true }
+ei-common = { path = "../../../crates/common" }
+ei-configuration = { path = "../../../crates/configuration" }
+ei-ipc-server = { path = "../../../crates/ipc-server" }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true }

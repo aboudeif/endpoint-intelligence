@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- WiX skeleton for Endpoint Intelligence. NOT YET BUILT OR TESTED.
+     See infrastructure/installer/README.md before shipping anything
+     derived from this file. GUIDs marked TODO must be generated once and
+     then kept stable for upgrade compatibility. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Endpoint Intelligence"
+           Manufacturer="Endpoint Intelligence contributors"
+           Version="0.1.0"
+           UpgradeCode="TODO-GENERATE-AND-KEEP-STABLE"
+           Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Endpoint Intelligence is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="EndpointIntelligence">
+        <Component Id="ServiceBinary" Guid="TODO-GENERATE">
+          <File Id="ServiceExe" Source="dist\endpoint-intelligence-service.exe" KeyPath="yes" />
+          <!-- Least-privilege account; never LocalSystem silently. -->
+          <ServiceInstall Id="EndpointIntelligenceService"
+                          Name="EndpointIntelligence"
+                          DisplayName="Endpoint Intelligence"
+                          Description="Endpoint Intelligence monitoring service (observation by default)."
+                          Type="ownProcess"
+                          Start="auto"
+                          ErrorControl="normal"
+                          Account="NT AUTHORITY\LocalService" />
+          <ServiceControl Id="StartService"
+                          Name="EndpointIntelligence"
+                          Start="install"
+                          Stop="both"
+                          Remove="uninstall"
+                          Wait="yes" />
+        </Component>
+        <Component Id="InstallerBinary" Guid="TODO-GENERATE">
+          <File Id="InstallerExe" Source="dist\endpoint-intelligence-installer.exe" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="Endpoint Intelligence" Level="1">
+      <ComponentRef Id="ServiceBinary" />
+      <ComponentRef Id="InstallerBinary" />
+    </Feature>
+  </Package>
+</Wix>

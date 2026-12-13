@@ -1,0 +1,34 @@
+[package]
+name = "ei-agent-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Agent runtime: collector wiring, ingestion, query/control handlers (plan 13, 16)"
+
+[dependencies]
+ei-common = { path = "../common" }
+ei-configuration = { path = "../configuration" }
+ei-storage-sqlite = { path = "../storage-sqlite" }
+ei-event-ingestion = { path = "../event-ingestion" }
+ei-ipc-server = { path = "../ipc-server" }
+ei-telemetry = { path = "../telemetry" }
+ei-telemetry-etw = { path = "../telemetry-etw" }
+ei-telemetry-iphelper = { path = "../telemetry-iphelper" }
+ei-telemetry-wfp = { path = "../telemetry-wfp" }
+ei-telemetry-packet = { path = "../telemetry-packet" }
+ei-telemetry-sysmon = { path = "../telemetry-sysmon" }
+ei-process-intelligence = { path = "../process-intelligence" }
+ei-network-intelligence = { path = "../network-intelligence" }
+ei-file-intelligence = { path = "../file-intelligence" }
+ei-system-intelligence = { path = "../system-intelligence" }
+ei-graph-engine = { path = "../graph-engine" }
+ei-detection-engine = { path = "../detection-engine" }
+ei-control-engine = { path = "../control-engine" }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+tracing = { workspace = true }

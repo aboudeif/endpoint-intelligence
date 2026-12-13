@@ -1,0 +1,99 @@
+// Endpoint Intelligence IPC contract (plan §13.1, §13.4).
+//
+// Transport: Windows Named Pipes, one Envelope per length-prefixed frame
+// (u32 big-endian length + protobuf Envelope). The Rust implementation in
+// crates/ipc-server uses prost derive structs mirroring this file exactly;
+// keep both in sync. Field numbers must never be reused or renumbered;
+// add new fields with new numbers only.
+//
+// Protocol version: 1 (PROTOCOL_VERSION in ei-ipc-server). Handshakes with
+// any other version are rejected explicitly.
+
+syntax = "proto3";
+
+package endpoint_intelligence.v1;
+
+message HandshakeRequest {
+  string client_name = 1;
+  uint32 protocol_version = 2;
+}
+
+message HandshakeResponse {
+  string server_name = 1;
+  uint32 protocol_version = 2;
+  bool accepted = 3;
+  string message = 4;
+}
+
+// kind is one of: status, topology, process_details, timeline, connections,
+// files, registry, services, resources, detections, investigations,
+// ai_status, policies, search.
+// Payload JSON shapes: contracts/json-schema/query-payloads.md.
+message QueryRequest {
+  string request_id = 1;
+  string kind = 2;
+  // Empty string = not scoped to a process.
+  string process_instance_id = 3;
+  // Epoch milliseconds; 0 = unbounded.
+  int64 since_ms = 4;
+  int64 until_ms = 5;
+  // 0 = server default page size.
+  uint32 limit = 6;
+  // Used by kind=search.
+  string search = 7;
+}
+
+message QueryResponse {
+  string request_id = 1;
+  bool ok = 2;
+  // Empty when ok is true.
+  string error = 3;
+  // JSON document; shape depends on the query kind.
+  string payload_json = 4;
+}
+
+message SubscribeRequest {
+  string request_id = 1;
+  // Last event_id the client saw; empty = live events only. The server
+  // replays stored events after the cursor, then streams live ones (§7.3).
+  string cursor_event_id = 2;
+}
+
+message EventNotification {
+  // Serialized EventEnvelope JSON (contracts/events/event-envelope.schema.json).
+  string event_json = 1;
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  // "ok" | "degraded" | "error".
+  string status = 1;
+  // JSON array of CollectorHealth objects.
+  string collectors_json = 2;
+}
+
+// Control actions require the Admin role, control_enabled configuration and,
+// for destructive actions, a single-use approval token (plan §12.2).
+message ControlRequest {
+  string request_id = 1;
+  string action = 2;
+  string params_json = 3;
+  string approval_token = 4;
+}
+
+message ControlResponse {
+  string request_id = 1;
+  bool ok = 2;
+  string error = 3;
+  string result_json = 4;
+}
+
+// One frame on the wire. kind is one of: handshake_request,
+// handshake_response, query_request, query_response, subscribe_request,
+// event_notification, health_request, health_response, control_request,
+// control_response. payload is the protobuf encoding of that message.
+message Envelope {
+  string kind = 1;
+  bytes payload = 2;
+}

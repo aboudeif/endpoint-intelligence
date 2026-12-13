@@ -43,3 +43,15 @@ this file is the history behind it.
 - **Not done / open:** full backlog reconciliation against the pinned plan
   is round-1 work. No code, no CI, no release; implementation round 1
   still awaits Abdullah's go-ahead.
+
+## 2026-12-13 — Implementation round 1 (all workstreams A–O)
+
+- **Directive:** one checklist, code priority, §6 Technical Requirements,
+  single verification at end; no deferred workstreams (Abdullah
+  correction 20:43 EET). Mockup 02 is the visual contract.
+- **Delivered:** full monorepo implementation (25 Rust crates + Tauri/
+  React desktop), contracts, CI on windows-latest, docs 04–07.
+- **Verification:** Rust + frontend tests, Windows-target compile checks,
+  §6 audit, mockup-fidelity review. Real-Windows behaviour pending
+  Abdullah's machine; §25 boundaries held (no install/firewall/process/
+  cloud actions taken).

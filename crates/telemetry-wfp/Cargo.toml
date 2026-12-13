@@ -1,0 +1,19 @@
+[package]
+name = "ei-telemetry-wfp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "WFP user-mode observation probe and net-event subscription (plan 6.3)"
+
+[dependencies]
+ei-common = { path = "../common" }
+ei-telemetry = { path = "../telemetry" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+# Feature union: WFP bindings are not in the root workspace feature list.
+windows = { workspace = true, features = ["Win32_NetworkManagement_WindowsFilteringPlatform", "Win32_System_Rpc"] }

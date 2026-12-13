@@ -1,0 +1,24 @@
+[package]
+name = "ei-control-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Authorized control: WFP policies, approval workflow, audit, rollback (plan 12, 18, 25)"
+
+[dependencies]
+ei-common = { path = "../common" }
+ei-storage-sqlite = { path = "../storage-sqlite" }
+ei-telemetry = { path = "../telemetry" }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+# Feature union: WFP bindings are not in the root workspace feature list.
+windows = { workspace = true, features = ["Win32_NetworkManagement_WindowsFilteringPlatform", "Win32_System_Rpc"] }

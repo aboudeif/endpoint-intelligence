@@ -1,0 +1,18 @@
+[package]
+name = "ei-telemetry-etw"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "ETW real-time session collector, Kernel-Process provider (plan 6.1)"
+
+[dependencies]
+ei-common = { path = "../common" }
+ei-telemetry = { path = "../telemetry" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_System_Time"] }

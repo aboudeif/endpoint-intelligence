@@ -1,0 +1,16 @@
+[package]
+name = "ei-service-installer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Service installer CLI; privileged operations require explicit --yes (plan 25)"
+
+[dependencies]
+ei-configuration = { path = "../../crates/configuration" }
+ei-windows-service = { path = "../../crates/windows-service" }
+
+[[bin]]
+name = "endpoint-intelligence-installer"
+path = "src/main.rs"

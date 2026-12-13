@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "local": {
+    "protocol": "openai-compatible",
+    "examples": ["ollama", "llama.cpp"],
+    "endpoint_config_key": "ai_local_endpoint",
+    "default_endpoint": "http://127.0.0.1:11434",
+    "telemetry_leaves_machine": false
+  },
+  "cloud": {
+    "protocol": "openai-compatible",
+    "endpoint_config_key": "ai_cloud_endpoint",
+    "consent_config_key": "ai_cloud_enabled",
+    "consent_required": true,
+    "redaction": {"paths": true, "usernames": true, "ips": true, "emails": true},
+    "telemetry_leaves_machine": "only redacted prompt context, only with consent"
+  },
+  "generation": {"temperature": 0.2, "rationale": "low temperature keeps answers grounded in evidence"},
+  "evidence_rules": {
+    "cite_evidence_ids": true,
+    "separate_observation_and_inference": true,
+    "state_missing_data": true,
+    "never_label_deviation_as_malicious": true
+  }
+}

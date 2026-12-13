@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/aboudeif/endpoint-intelligence/contracts/events/event-envelope.schema.json",
+  "title": "Endpoint Intelligence Event Envelope",
+  "description": "Unified event envelope (plan §7.1). Mirrors ei-common::EventEnvelope. All timestamps are epoch milliseconds (UTC).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "event_id", "event_type", "occurred_at", "observed_at",
+    "ingested_at", "source_id", "provider", "host_id", "entity_type",
+    "entity_id", "process_instance_id", "correlation_id", "causation_id",
+    "attribution", "confidence", "is_estimated", "payload",
+    "raw_evidence_reference"
+  ],
+  "properties": {
+    "schema_version": { "type": "integer", "minimum": 1, "description": "Envelope schema version; current is 1." },
+    "event_id": { "type": "string", "minLength": 1, "description": "Stable unique id; storage deduplicates on it." },
+    "event_type": { "type": "string", "minLength": 1, "description": "Dotted lower-case type, e.g. process.created, network.dns_query, telemetry.gap." },
+    "occurred_at": { "type": "integer", "minimum": 0, "description": "When the activity happened (epoch ms)." },
+    "observed_at": { "type": "integer", "minimum": 0, "description": "When the collector observed it (epoch ms)." },
+    "ingested_at": { "type": "integer", "minimum": 0, "description": "When ingestion accepted it (epoch ms)." },
+    "source_id": { "type": "string", "minLength": 1, "description": "Collector/source identifier, e.g. etw, iphelper, sysmon." },
+    "provider": { "type": "string", "description": "Provider within the source, e.g. kernel, dns-client." },
+    "host_id": { "type": "string", "description": "Monitored host identifier." },
+    "entity_type": { "type": "string", "minLength": 1, "description": "Graph entity kind (plan §8.1), e.g. process_instance, connection, file." },
+    "entity_id": { "type": "string", "minLength": 1, "description": "Entity the event is about; process instance id for process events." },
+    "process_instance_id": { "type": ["string", "null"], "description": "PID-reuse-safe process instance id when attributable." },
+    "correlation_id": { "type": ["string", "null"] },
+    "causation_id": { "type": ["string", "null"], "description": "event_id of the causing event, when known." },
+    "attribution": { "type": "string", "enum": ["exact", "inferred", "unknown"] },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "is_estimated": { "type": "boolean", "description": "True when values are estimated rather than observed; UI must label them." },
+    "payload": { "description": "Event-type-specific JSON object." },
+    "raw_evidence_reference": { "type": ["string", "null"], "description": "Reference to preserved raw evidence, when captured." }
+  }
+}

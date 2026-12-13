@@ -1,0 +1,37 @@
+/**
+ * Centralized application constants (Technical Requirements §6):
+ * no magic numbers or environment-dependent values scattered in components.
+ */
+
+/** How often the UI re-queries the service while Live. */
+export const POLL_INTERVAL_MS = 3000;
+/** Clock tick for the top-bar clock. */
+export const CLOCK_INTERVAL_MS = 1000;
+/** Per-process metric history points kept for sparklines. */
+export const HISTORY_POINTS = 30;
+/** Timeline playback cursor advance per tick, in event-time milliseconds. */
+export const PLAYBACK_STEP_MS = 60_000;
+export const PLAYBACK_TICK_MS = 500;
+/** Maximum rows rendered in any data table before truncation note. */
+export const MAX_TABLE_ROWS = 200;
+
+export const COLLECTION_PROFILES = ['standard', 'deep', 'forensic'] as const;
+export type CollectionProfile = (typeof COLLECTION_PROFILES)[number];
+
+export const LANGUAGES = ['en', 'ar'] as const;
+export type Language = (typeof LANGUAGES)[number];
+export const DEFAULT_LANGUAGE: Language = 'en';
+
+export const THEMES = ['light', 'dark'] as const;
+export type ThemeName = (typeof THEMES)[number];
+export const DEFAULT_THEME: ThemeName = 'light';
+
+/** localStorage keys for UI-only preferences (never telemetry). */
+export const STORAGE_KEYS = {
+  language: 'ei.language',
+  theme: 'ei.theme',
+  cloudConsent: 'ei.cloudConsent',
+} as const;
+
+/** Error code returned by the Tauri shell when the service pipe is unreachable. */
+export const SERVICE_UNAVAILABLE = 'service_unavailable';

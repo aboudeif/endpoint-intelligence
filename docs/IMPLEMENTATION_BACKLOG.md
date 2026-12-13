@@ -9,8 +9,9 @@
 > M Control & Policy, N Desktop Experience, O Release. The numbered
 > sections below predate the pinned plan and map onto A–O approximately
 > (1≈C, 2≈B/C, 3≈B, 4–5≈E, 6≈D/F/G, 7≈N, 8≈E/K, 9≈J, 10≈H,
-> 11≈K, 12≈K, 13≈K, 14≈L, 15≈M, 16≈O, 17≈A); full reconciliation is
-> round-1 work, and the pinned plan wins on any conflict.
+> 11≈K, 12≈K, 13≈K, 14≈L, 15≈M, 16≈O, 17≈A); round 1 implemented all workstreams A–O in code (2026-12-13); remaining
+> items are verification/fix work in `06-known-limitations.md`, and the
+> pinned plan wins on any conflict.
 
 Workstreams with dependency-aware tasks. **No time-based phases**: order is
 determined by dependencies (`DEPENDENCY_GRAPH.md`), not calendar estimates.

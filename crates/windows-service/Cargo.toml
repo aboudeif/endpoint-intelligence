@@ -1,0 +1,29 @@
+[package]
+name = "ei-windows-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Windows Service host: named-pipe IPC server, SCM lifecycle (plan 13)"
+
+[dependencies]
+ei-common = { path = "../common" }
+ei-configuration = { path = "../configuration" }
+ei-ipc-server = { path = "../ipc-server" }
+ei-agent-runtime = { path = "../agent-runtime" }
+ei-storage-sqlite = { path = "../storage-sqlite" }
+ei-telemetry = { path = "../telemetry" }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_System_IO"] }
+windows-service = { workspace = true }
+
+[[bin]]
+name = "endpoint-intelligence-service"
+path = "src/main.rs"

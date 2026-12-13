@@ -1,0 +1,15 @@
+[package]
+name = "ei-telemetry-packet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "pktmon packet-capture adapter, off by default (plan 6.4)"
+
+[dependencies]
+ei-common = { path = "../common" }
+ei-telemetry = { path = "../telemetry" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }

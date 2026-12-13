@@ -1,0 +1,15 @@
+[package]
+name = "ei-investigation-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ei-common = { path = "../common" }
+ei-storage-sqlite = { path = "../storage-sqlite" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
