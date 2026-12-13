@@ -4,6 +4,7 @@
 //! All `unsafe` is confined here.
 
 use super::*;
+use std::sync::atomic::Ordering;
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use windows::core::{PCWSTR, PWSTR};
