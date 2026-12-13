@@ -207,7 +207,7 @@ impl AnalyticsEngine {
     /// `snapshot_max_events` and reports how many were imported so a
     /// truncated snapshot is visible, not silent.
     pub fn snapshot_from_sqlite(&mut self, store: &EventStore) -> Result<usize> {
-        let page = self.config.snapshot_page_size.min(MAX_QUERY_LIMIT).max(1);
+        let page = self.config.snapshot_page_size.clamp(1, MAX_QUERY_LIMIT);
         let mut since: Option<i64> = None;
         let mut total = 0usize;
         loop {
