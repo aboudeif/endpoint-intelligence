@@ -1,0 +1,73 @@
+# Rust
+/target/
+**/target/
+Cargo.lock.orig
+*.rs.bk
+*.pdb
+
+# Node / frontend
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Tauri
+src-tauri/target/
+src-tauri/gen/schemas/
+src-tauri/WixTools/
+.tauri/
+
+# Windows build artifacts
+*.exe
+*.dll
+*.lib
+*.exp
+*.ilk
+*.obj
+*.res
+*.msi
+*.msix
+*.appx
+*.appxbundle
+*.pfx
+*.cer
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# SQLite / local data stores (telemetry never belongs in git)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.duckdb
+*.duckdb.wal
+*.parquet
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Logs and local runtime state
+*.log
+logs/
+data/
+tmp/
+
+# Editors / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*~
+.DS_Store
