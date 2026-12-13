@@ -618,6 +618,7 @@ mod tests {
         let token = engine
             .request_approval(&store, "tester", "policy_apply", &policy.id)
             .unwrap();
+        assert!(!token.is_empty());
         // On this (non-Windows) machine apply must fail honestly and the
         // policy must remain Approved, never falsely Applied.
         #[cfg(not(windows))]
