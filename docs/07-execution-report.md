@@ -29,3 +29,19 @@ during development (plan §25 boundaries held).
 
 Version 0.1.0 workspace. Unsigned artifacts. Next: real-Windows
 verification + fix round, then ETW payload decoding and streaming UI.
+
+## Windows alpha download (2026-12-14)
+
+Abdullah approved a ready-to-download Windows version. Added
+`.github/workflows/windows-build.yml` (workflow_dispatch, windows-latest)
++ `infrastructure/packaging/package-alpha.ps1` + `README-RUN.md`
+(Arabic/English run instructions: console mode first, no install).
+Build run 49173918221 SUCCESS; published prerelease **v0.1.0-alpha**
+with `endpoint-intelligence-0.1.0-alpha-windows-x64.zip`
+(6,918,413 bytes, SHA256
+f959b8a54749c75a1237529ea395db7c429e726640b81329d80bc0c8a86303e4)
++ `SHA256SUMS.txt`. Zip contains service, desktop and installer-CLI
+exes, README-RUN.md, LICENSE, manifest.json, inner SHA256SUMS.txt.
+Unsigned alpha; SmartScreen will warn. Awaiting Abdullah's real-Windows
+verification (console mode first; service install only with explicit
+approval, prefer VM).

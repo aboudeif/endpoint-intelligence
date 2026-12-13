@@ -55,3 +55,14 @@ this file is the history behind it.
   §6 audit, mockup-fidelity review. Real-Windows behaviour pending
   Abdullah's machine; §25 boundaries held (no install/firewall/process/
   cloud actions taken).
+
+## 2026-12-14 — Windows alpha download package
+
+- **Directive:** Abdullah approved a ready-to-download Windows version
+  (service + desktop) to try without building from source.
+- **Delivered:** windows-build workflow + packaging script + bilingual
+  README-RUN; build run 49173918221 SUCCESS on windows-latest;
+  prerelease v0.1.0-alpha published with zip (6,918,413 bytes,
+  SHA256 f959b8a5…03e4) + SHA256SUMS.txt; download hash and zip
+  contents verified against the release asset digest.
+- **Open:** Abdullah's real-Windows verification; artifacts unsigned.
