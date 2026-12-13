@@ -23,6 +23,15 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      # Tauri build script requires the built frontend (frontendDist).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build frontend for Tauri
+        run: |
+          npm ci
+          npm run desktop:build
       - name: Format check
         run: cargo fmt --all -- --check
       - name: Clippy
