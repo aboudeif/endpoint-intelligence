@@ -92,7 +92,7 @@ fn connection_event(
         connection_payload(c),
     );
     draft.process_instance_id = c.process_instance_id.clone();
-    draft.attribution = c.attribution.clone();
+    draft.attribution = c.attribution;
     draft.confidence = CONFIDENCE_SNAPSHOT_DIFF;
     // Open/close happened somewhere inside the poll interval.
     draft.is_estimated = true;
