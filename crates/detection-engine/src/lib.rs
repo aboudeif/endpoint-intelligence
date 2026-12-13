@@ -888,8 +888,10 @@ mod tests {
 
     #[test]
     fn file_activity_burst_and_service_change() {
-        let mut config = DetectionConfig::default();
-        config.file_activity_absolute_threshold = 5;
+        let config = DetectionConfig {
+            file_activity_absolute_threshold: 5,
+            ..Default::default()
+        };
         let baselines = HashMap::new();
         let mut events: Vec<EventEnvelope> = (0..10)
             .map(|i| {
