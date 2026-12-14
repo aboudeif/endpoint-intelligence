@@ -211,21 +211,21 @@ paths are removed from the primary experience. Dependency order:
   child/network/files groups, PID-supported services, honest file
   attribution, scoped resources, `at_ms`, bounded limit/truncation,
   additive protobuf fields; protocol v2 chunking preserved).
-- [ ] D — Navigation state machine (stack, Back exact-restore,
+- [x] D — Navigation state machine (stack, Back exact-restore,
   breadcrumb, camera/filter/cursor preservation, search navigation).
-- [ ] E — Generic graph canvas (centered focus, typed nodes/edges,
+- [x] E — Generic graph canvas (centered focus, typed nodes/edges,
   group expansion, bounded stable layout).
-- [ ] F — Process graph (device root, process node, parent/children,
+- [x] F — Process graph (device root, process node, parent/children,
   PID-safe identity, resources).
-- [ ] G — Network graph (connection groups, endpoints, DNS when
+- [x] G — Network graph (connection groups, endpoints, DNS when
   available, flow/packet exploration when enabled).
-- [ ] H — File & service graph (real entities, unknown-attribution
+- [x] H — File & service graph (real entities, unknown-attribution
   handling).
-- [ ] I — Timeline integration (compact time rail, Subscribe,
+- [x] I — Timeline integration (compact time rail, Subscribe,
   playback, historical restoration, event-to-node linking).
-- [ ] J — AI contextual actions (graph-aware context, evidence-backed
+- [x] J — AI contextual actions (graph-aware context, evidence-backed
   prompts, consent enforcement).
-- [ ] K — Legacy UI cleanup (tables/panels/ribbon out of the primary
+- [x] K — Legacy UI cleanup (tables/panels/ribbon out of the primary
   experience, translations, docs).
-- [ ] L — Verification (unit/component/integration, 2,500-process
+- [x] L — Verification (unit/component/integration, 2,500-process
   stress, §16 acceptance, Windows CI, real-Windows checks).

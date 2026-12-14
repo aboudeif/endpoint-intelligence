@@ -258,3 +258,73 @@ GitHub digests; alpha.5 notes marked SUPERSEDED; §6 PASS.
 - **Open:** Abdullah re-download alpha.6 (service + desktop together),
   console mode, no install; confirm data + timeline load without
   white screen.
+
+### Graph-First UX redesign + alpha.7 (branch `feature/graph-first-ux`)
+
+Abdullah's Graph-First UX plan supersedes the dashboard/ribbon visual
+contract: one graph, one focused entity, direct relationships,
+progressive exploration, one Back button. Implemented on branch
+`feature/graph-first-ux` (from `main` `4a91848`; **not merged** —
+merge awaits Abdullah's visual approval): Tasks A–C UX contract docs,
+typed graph contracts and the bounded `graph_neighborhood` backend
+(commit `d5892ae`); Tasks D–K navigation state machine (Back
+exact-restore of camera/filters/cursor/selection, breadcrumb, search
+navigation), generic GraphCanvas, process/network/file/service graphs,
+compact time rail with IPC Subscribe + playback + event-to-node
+linking, contextual AI sheet with consent enforcement, and legacy
+table/ribbon/panel cleanup (`2cd8b85`, `ee49ad2`); Task L verification
+(`64ef71d`).
+
+Task L verification against plan §16: §16.1 navigation — component
+tests drill Device → Processes → process and Back restores each level,
+search navigates into the entity graph, breadcrumb truncates to the
+chosen level, camera/filters/cursor/selection restore exactly;
+backend drill-down test covers Device → Processes → process → Network
+→ connection → endpoint, and group nodes show direct members. §16.2
+data integrity — group nodes are explicitly marked grouping nodes,
+unattributed files carry no invented process edge, PID-reuse instances
+stay distinct (connection/service attribution resolves per instance),
+inferred links carry attribution indicators, unknown values render as
+unknown, missing collectors produce honest unavailable states, unknown
+entity is an error rather than an empty graph. §16.3 visual — first
+refresh at 2,500-process scale renders the device graph with bounded
+DOM, no table, no persistent AI panel/sidebar/inspector (legacy
+components removed), Back/breadcrumb in the header; final visual
+verdict is Abdullah's on the real app. §16.4 performance — retained
+2,500-process stress (backend bounded + IPC-chunked neighborhood,
+frontend bounded DOM 41 nodes for a 2,500-member group, first-refresh
+render cycle) and extended it: 2,500-connection dense neighborhood
+(process graph collapses to its Network group; group page bounded at
+the 100-neighbor default with exact total/omitted counts and <1 MB
+payload), 60-level deep navigation with exact breadcrumb/Back unwind,
+200 repeated back/forward cycles, dense 100-neighbor layout bounded
+and non-overlapping/deterministic. Local: Vitest 34/34, typecheck
+clean; cargo touched crates 52 passed (common 7, graph-engine 14,
+agent-runtime 9, ipc-server 10, storage-sqlite 5, ai-orchestrator 7),
+fmt clean. Branch CI run 49373190720 SUCCESS on `64ef71d`
+(windows-latest: fmt/clippy/workspace tests + frontend
+typecheck/test/build). §6 audit PASS: graph bounds/intervals in
+`constants.ts` with rationale, geometry in `theme.ts`, backend limits
+named in `ei-common`; Task L centralized the remaining component-local
+constants (node lines, wheel zoom, edge hit width, time-rail event
+cap, AI prompt rows); user-facing strings in en/ar i18n; no hardcoded
+environment values.
+
+Alpha.7: Windows build run 49374516490 SUCCESS dispatched on the
+branch ref; prerelease **v0.1.0-alpha.7** (tag pinned to branch commit
+`64ef71d`, not `main`), zip
+`endpoint-intelligence-0.1.0-alpha.7-windows-x64.zip` 7,151,750 bytes,
+SHA-256
+`b825eb1ce25676d7abaf5af3e403f3c97ff0781912a5af57aa29d9f92f2981e1`,
+re-downloaded and matched against `SHA256SUMS.txt` (119 bytes, SHA-256
+`b8a5c142bcc7c0a0510209f687f53dbc5be1b0e5dfb91c72301eeb5fbd7d76e0`) and
+GitHub asset digests. `README-RUN.md` inside the zip carries the
+Arabic + English graph-navigation retest steps (Device → Processes →
+process → Network → connection → endpoint → Back exact restore,
+breadcrumb, time rail, AI Help; service + desktop together, console
+mode, no install, unsigned SmartScreen note). Alpha.6 remains the
+`main` build, superseded only for testing the new interface.
+- **Open:** Abdullah visual approval on real Windows 11 (console mode,
+  no install): graph navigation retest per README-RUN, screenshots;
+  merge to `main` only after his approval. Real-Windows telemetry
+  behaviour (§16.5) remains his check — Linux/CI is not proof.
