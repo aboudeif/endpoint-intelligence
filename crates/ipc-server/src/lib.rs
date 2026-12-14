@@ -129,6 +129,12 @@ pub struct EventNotification {
     /// Serialized ei-common EventEnvelope JSON.
     #[prost(string, tag = "1")]
     pub event_json: String,
+    /// Additive (protocol v2 unchanged): true on the terminator frame
+    /// that ends one subscribe cursor-replay batch. Older clients ignore
+    /// the unknown field; newer clients stop reading the batch here
+    /// instead of blocking on a stream with no end marker.
+    #[prost(bool, tag = "2")]
+    pub replay_complete: bool,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -511,6 +517,44 @@ pub fn decode_payload<T: Message + Default>(envelope: &Envelope) -> Result<T> {
     Ok(T::decode(envelope.payload.as_slice())?)
 }
 
+/// Reads one subscribe cursor-replay batch: `EventNotification` frames
+/// until the `replay_complete` terminator or `max_events` notifications
+/// (backpressure bound). Returns the notifications and whether more may
+/// remain (`true` when the bound was hit before the terminator; the
+/// caller must then drop the connection and replay from its cursor,
+/// because unread frames would desynchronize the next request).
+pub fn read_subscribe_replay<R: Read>(
+    reader: &mut R,
+    max_frame_bytes: usize,
+    max_response_bytes: usize,
+    max_events: usize,
+) -> Result<(Vec<EventNotification>, bool)> {
+    let mut notifications = Vec::new();
+    loop {
+        let envelope = read_message_assembled(reader, max_frame_bytes, max_response_bytes)?
+            .ok_or_else(|| {
+                IpcError::Io(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    "service closed the pipe during subscribe replay",
+                ))
+            })?;
+        if envelope.kind != message_kinds::EVENT_NOTIFICATION {
+            return Err(IpcError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("unexpected subscribe response kind: {}", envelope.kind),
+            )));
+        }
+        let notification: EventNotification = decode_payload(&envelope)?;
+        if notification.replay_complete {
+            return Ok((notifications, false));
+        }
+        notifications.push(notification);
+        if notifications.len() >= max_events {
+            return Ok((notifications, true));
+        }
+    }
+}
+
 fn read_up_to<R: Read>(reader: &mut R, buf: &mut [u8]) -> io::Result<usize> {
     let mut filled = 0;
     while filled < buf.len() {
@@ -821,6 +865,63 @@ impl PipeClient {
             unreachable!("ensure_connected always fails off Windows")
         }
     }
+
+    /// One bounded subscribe cursor-replay batch on the persistent
+    /// connection: sends `SubscribeRequest` with the caller's cursor
+    /// (last event id seen; empty/unknown replays the recent page) and
+    /// reads notifications until the replay terminator or `max_events`.
+    /// When the bound is hit first the connection is dropped so the
+    /// next call replays cleanly from the advanced cursor. Callers own
+    /// deduplication, gap handling and scheduling/backpressure.
+    pub fn subscribe_replay(
+        &mut self,
+        request_id: &str,
+        cursor_event_id: &str,
+        max_events: usize,
+    ) -> Result<(Vec<EventNotification>, bool)> {
+        self.ensure_connected()?;
+        #[cfg(windows)]
+        {
+            let max_frame_bytes = self.settings.max_frame_bytes;
+            let max_response_bytes = self.settings.max_response_bytes;
+            let request = SubscribeRequest {
+                request_id: request_id.to_string(),
+                cursor_event_id: cursor_event_id.to_string(),
+            };
+            let result = (|| -> Result<(Vec<EventNotification>, bool)> {
+                let pipe = self.pipe.as_mut().expect("connected pipe");
+                write_message(
+                    pipe,
+                    message_kinds::SUBSCRIBE_REQUEST,
+                    &request,
+                    max_frame_bytes,
+                )
+                .map_err(|err| {
+                    IpcError::Io(io::Error::new(
+                        io::ErrorKind::BrokenPipe,
+                        format!("subscribe write failed: {err}"),
+                    ))
+                })?;
+                read_subscribe_replay(pipe, max_frame_bytes, max_response_bytes, max_events)
+            })();
+            match result {
+                Ok((notifications, more)) => {
+                    if more {
+                        // Unread replay frames remain; drop the pipe so
+                        // the next request cannot read them as its reply.
+                        self.disconnect();
+                    }
+                    Ok((notifications, more))
+                }
+                Err(err) => self.fail(err),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (request_id, cursor_event_id, max_events);
+            unreachable!("ensure_connected always fails off Windows")
+        }
+    }
 }
 
 /// Validates a handshake against the current protocol version.
@@ -959,6 +1060,55 @@ impl RateLimiter {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn subscribe_replay_reads_until_terminator_and_bounds_batches() {
+        let mut wire = Vec::new();
+        for id in ["e1", "e2", "e3"] {
+            write_message(
+                &mut wire,
+                message_kinds::EVENT_NOTIFICATION,
+                &EventNotification {
+                    event_json: format!("{{\"event_id\":\"{id}\"}}"),
+                    replay_complete: false,
+                },
+                DEFAULT_MAX_FRAME_BYTES,
+            )
+            .unwrap();
+        }
+        write_message(
+            &mut wire,
+            message_kinds::EVENT_NOTIFICATION,
+            &EventNotification {
+                event_json: String::new(),
+                replay_complete: true,
+            },
+            DEFAULT_MAX_FRAME_BYTES,
+        )
+        .unwrap();
+
+        // Full batch: terminator ends it, more = false.
+        let (all, more) = read_subscribe_replay(
+            &mut Cursor::new(wire.clone()),
+            DEFAULT_MAX_FRAME_BYTES,
+            DEFAULT_MAX_RESPONSE_BYTES,
+            500,
+        )
+        .unwrap();
+        assert_eq!(all.len(), 3);
+        assert!(!more);
+
+        // Bounded batch: stops at the cap and reports more remaining.
+        let (bounded, more) = read_subscribe_replay(
+            &mut Cursor::new(wire),
+            DEFAULT_MAX_FRAME_BYTES,
+            DEFAULT_MAX_RESPONSE_BYTES,
+            2,
+        )
+        .unwrap();
+        assert_eq!(bounded.len(), 2);
+        assert!(more);
+    }
 
     #[test]
     fn frame_round_trip_and_clean_eof() {

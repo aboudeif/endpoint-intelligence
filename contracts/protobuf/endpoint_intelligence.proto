@@ -77,6 +77,9 @@ message SubscribeRequest {
 message EventNotification {
   // Serialized EventEnvelope JSON (contracts/events/event-envelope.schema.json).
   string event_json = 1;
+  // Additive: true on the terminator frame ending one subscribe
+  // cursor-replay batch (event_json empty on that frame).
+  bool replay_complete = 2;
 }
 
 message HealthRequest {}

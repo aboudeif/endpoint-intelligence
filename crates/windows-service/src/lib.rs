@@ -307,6 +307,7 @@ pub fn serve_connection<S: Read + Write>(
                         let notification = ei_ipc_server::EventNotification {
                             event_json: serde_json::to_string(&event)
                                 .unwrap_or_else(|_| "{}".into()),
+                            replay_complete: false,
                         };
                         result = write_message_chunked(
                             stream,
@@ -318,6 +319,22 @@ pub fn serve_connection<S: Read + Write>(
                         if result.is_err() {
                             break;
                         }
+                    }
+                    if result.is_ok() {
+                        // Terminator: bounds one cursor-replay batch so
+                        // clients never block waiting for an end marker.
+                        // The connection stays open for the next request.
+                        let terminator = ei_ipc_server::EventNotification {
+                            event_json: String::new(),
+                            replay_complete: true,
+                        };
+                        result = write_message_chunked(
+                            stream,
+                            message_kinds::EVENT_NOTIFICATION,
+                            &terminator,
+                            max_frame_bytes,
+                            max_response_bytes,
+                        );
                     }
                     result
                 }

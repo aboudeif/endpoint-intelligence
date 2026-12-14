@@ -244,10 +244,16 @@ CollectorHealth.
 
 ## Subscriptions
 `SubscribeRequest.cursor_event_id` is the last event id the client saw
-(empty = live only). The server replays stored events after the cursor,
-then streams `EventNotification`s whose `event_json` is one EventEnvelope.
-A `telemetry.gap` notification means the stream has a known hole; the UI
-must warn instead of presenting a complete timeline.
+(empty = live only; an unknown cursor replays the most recent page).
+The server replays stored events after the cursor as
+`EventNotification`s whose `event_json` is one EventEnvelope, then ends
+the batch with a terminator notification (`replay_complete: true`,
+additive protobuf field 2, empty `event_json`) and keeps the connection
+open for the next request. The desktop shell exposes one bounded batch
+per `subscribe_events` Tauri command on a dedicated pipe connection;
+the UI owns cursor advancement, deduplication, gap handling and
+backpressure. A `telemetry.gap` notification means the stream has a
+known hole; the UI must warn instead of presenting a complete timeline.
 
 ## Control actions
 `ControlRequest.action` values (Admin role + `control_enabled` required;

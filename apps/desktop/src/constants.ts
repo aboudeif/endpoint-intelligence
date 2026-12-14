@@ -3,35 +3,55 @@
  * no magic numbers or environment-dependent values scattered in components.
  */
 
-/** How often the UI re-queries the service while Live. */
-export const POLL_INTERVAL_MS = 3000;
-/** First automatic-refresh delay after a failed service status query. */
-export const REFRESH_FAILURE_INITIAL_BACKOFF_MS = 3000;
-/** Automatic-refresh backoff ceiling while the service is unavailable. */
-export const REFRESH_FAILURE_MAX_BACKOFF_MS = 30000;
-/** Exponential growth factor for automatic-refresh backoff. */
-export const REFRESH_FAILURE_BACKOFF_MULTIPLIER = 2;
-/** Clock tick for the top-bar clock. */
-export const CLOCK_INTERVAL_MS = 1000;
-/** Per-process metric history points kept for sparklines. */
-export const HISTORY_POINTS = 30;
+/** Bounded neighborhood query: neighbors requested per graph level. */
+export const GRAPH_QUERY_LIMIT = 100;
+/** Default exploration depth: one relationship level (plan §7.3). */
+export const GRAPH_DEPTH = 1;
+/** Detailed nodes rendered at once before "show more" expansion. */
+export const MAX_VISIBLE_NODES = 40;
+/** Extra nodes revealed per "show more" step (still bounded). */
+export const VISIBLE_NODE_STEP = 20;
+/** Hard cap on rendered edges per neighborhood. */
+export const MAX_VISIBLE_EDGES = 120;
+
+/**
+ * Live updates: IPC Subscribe cursor-replay batches replace the old
+ * 3-second full-data polling. Resource values refresh on their own
+ * separately controlled sampling interval by re-querying only the
+ * current bounded neighborhood.
+ */
+export const SUBSCRIBE_INTERVAL_MS = 2000;
+/** Max events accepted per subscribe replay batch (backpressure bound). */
+export const SUBSCRIBE_BATCH_LIMIT = 500;
+/** Events kept in the time rail store; oldest are dropped with a gap note. */
+export const MAX_TIMELINE_EVENTS = 1000;
+/** Initial timeline page size (bounded query, limit metadata shown). */
+export const TIMELINE_EVENT_LIMIT = 500;
 /** Timeline playback cursor advance per tick, in event-time milliseconds. */
 export const PLAYBACK_STEP_MS = 60_000;
 export const PLAYBACK_TICK_MS = 500;
-/** Maximum rows rendered in any data table before truncation note. */
-export const MAX_TABLE_ROWS = 200;
 
-/**
- * Topology rendering budgets (plan §4.7). A real machine can return
- * thousands of processes; rendering all of them created tens of
- * thousands of DOM nodes and a canvas hundreds of thousands of pixels
- * wide, freezing/blanking the WebView. The graph therefore renders a
- * bounded lazy-expansion frontier and reports the hidden remainder.
- * 48 leaves × 236px node pitch keeps the canvas under ~12k CSS pixels.
- */
-export const MAX_TOPOLOGY_NODES = 144;
-export const MAX_TOPOLOGY_LEAVES = 48;
-export const MAX_TOPOLOGY_DEPTH = 24;
+/** Search: debounce and bounded result list. */
+export const SEARCH_DEBOUNCE_MS = 300;
+export const SEARCH_RESULT_LIMIT = 20;
+export const SEARCH_MIN_CHARS = 2;
+
+/** Resource sampling interval for the focused neighborhood values. */
+export const RESOURCE_SAMPLE_INTERVAL_MS = 5000;
+/** First retry delay after a failed service query. */
+export const REFRESH_FAILURE_INITIAL_BACKOFF_MS = 3000;
+/** Retry backoff ceiling while the service is unavailable. */
+export const REFRESH_FAILURE_MAX_BACKOFF_MS = 30000;
+/** Exponential growth factor for retry backoff. */
+export const REFRESH_FAILURE_BACKOFF_MULTIPLIER = 2;
+
+/** AI prompt evidence bounds. */
+export const MAX_PROMPT_EVENTS = 25;
+export const MAX_PROMPT_NEIGHBORS = 40;
+export const MAX_PROMPT_RELATIONSHIPS = 60;
+
+/** Short path display: keep at most this many trailing path segments. */
+export const SHORT_PATH_SEGMENTS = 3;
 
 export const COLLECTION_PROFILES = ['standard', 'deep', 'forensic'] as const;
 export type CollectionProfile = (typeof COLLECTION_PROFILES)[number];
@@ -53,3 +73,6 @@ export const STORAGE_KEYS = {
 
 /** Error code returned by the Tauri shell when the service pipe is unreachable. */
 export const SERVICE_UNAVAILABLE = 'service_unavailable';
+
+/** Root center alias understood by the backend graph_neighborhood query. */
+export const DEVICE_ROOT_ID = 'device';

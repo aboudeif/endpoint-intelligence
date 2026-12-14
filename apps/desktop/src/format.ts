@@ -69,3 +69,23 @@ export function stringValue(value: unknown): string {
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   return JSON.stringify(value);
 }
+
+/** Epoch-ms timestamp to local date-time; unknown stays an em dash. */
+export function formatEpochMs(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms)) return '—';
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
+}
+
+export function formatEpochTime(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms)) return '—';
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? '—' : formatClock(date);
+}
+
+/** Trailing path segments for compact node display; full path stays in title. */
+export function shortPath(path: string, segments: number): string {
+  const parts = path.split(/[\\/]+/).filter(Boolean);
+  if (parts.length <= segments) return path;
+  return `…/${parts.slice(-segments).join('/')}`;
+}

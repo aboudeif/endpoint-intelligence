@@ -213,6 +213,14 @@ fn process_entity(process: &ProcessInstance) -> Entity {
         "exited_at": process.exited_at,
         "cpu_percent": process.cpu_percent,
         "memory_bytes": process.memory_bytes,
+        // Graph-first node cards show disk/network/thread values directly
+        // on the process node (plan §5.1); numeric summaries only, the
+        // full record still travels in topology `processes`.
+        "disk_read_bps": process.disk_read_bps,
+        "disk_write_bps": process.disk_write_bps,
+        "net_rx_bps": process.net_rx_bps,
+        "net_tx_bps": process.net_tx_bps,
+        "thread_count": process.thread_count,
     }))
 }
 

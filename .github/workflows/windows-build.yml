@@ -5,6 +5,8 @@ name: Windows build (alpha package)
 # prerelease. Artifacts are UNSIGNED (no code-signing certificate yet);
 # see infrastructure/signing/README.md.
 
+# Dispatchable from any branch containing this file (incl.
+# feature/graph-first-ux for the alpha.7 prerelease).
 on:
   workflow_dispatch:
     inputs:

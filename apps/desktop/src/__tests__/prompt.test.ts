@@ -1,75 +1,65 @@
 import { describe, expect, it } from 'vitest';
-import { buildPrompt } from '../prompt';
-import { filterEvents } from '../timeline';
-import type { ConnectionRecord, EventEnvelope, ProcessInstance } from '../types';
+import { buildAiContext } from '../prompt';
+import { chrome, chromeGraph } from './fixtures';
+import type { EventEnvelope } from '../types';
 
-const process: ProcessInstance = {
-  instance_id: 'inst-1',
-  pid: 8640,
-  parent_pid: 6420,
-  name: 'chrome.exe',
-  path: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-  command_line: '"chrome.exe" --type=browser',
-  signer: 'Google LLC',
-  cpu_percent: 12,
-  memory_bytes: 1503238553,
-  disk_read_bps: 0,
-  disk_write_bps: 0,
-  net_rx_bps: 0,
-  net_tx_bps: 0,
-  status: 'running',
-};
+const events: EventEnvelope[] = [
+  {
+    event_id: 'evt-1',
+    event_type: 'network.connection',
+    occurred_at_ms: 1735689660000,
+    entity_type: 'process_instance',
+    entity_id: chrome.id,
+    process_instance_id: chrome.id,
+    attribution: 'exact',
+    confidence: 1,
+    is_estimated: false,
+    payload: { remote: '93.184.216.34:443' },
+  },
+  {
+    event_id: 'evt-other',
+    event_type: 'process.started',
+    occurred_at_ms: 1735689660000,
+    entity_type: null,
+    entity_id: 'proc-other',
+    process_instance_id: 'proc-other',
+    attribution: null,
+    confidence: null,
+    is_estimated: false,
+    payload: {},
+  },
+];
 
-const connection: ConnectionRecord = {
-  id: 'c1',
-  process_instance_id: 'inst-1',
-  pid: 8640,
-  protocol: 'tcp',
-  local_addr: '192.168.1.10',
-  local_port: 51000,
-  remote_addr: '142.250.184.78',
-  remote_port: 443,
-  state: 'established',
-  bytes_sent: 100,
-  bytes_received: 200,
-};
-
-const event: EventEnvelope = {
-  schema_version: '1',
-  event_id: 'evt-1',
-  event_type: 'dns_query',
-  occurred_at: '2026-12-13T12:19:07Z',
-  process_instance_id: 'inst-1',
-  payload: { query: 'example.com' },
-};
-
-describe('buildPrompt', () => {
-  it('includes process evidence, connections and event IDs', () => {
-    const prompt = buildPrompt('en', process, [connection], [event]);
-    expect(prompt).toContain('chrome.exe');
-    expect(prompt).toContain('142.250.184.78:443');
-    expect(prompt).toContain('[evt-1]');
-    expect(prompt).toContain('dns_query');
+describe('AI graph context', () => {
+  it('includes focus, neighbors, relationships and only related events', () => {
+    const context = buildAiContext('en', chromeGraph, null, events, 'explain_node');
+    expect(context.prompt).toContain('chrome.exe');
+    expect(context.prompt).toContain('explorer.exe');
+    expect(context.prompt).toContain('PARENT_OF');
+    expect(context.prompt).toContain('[evt-1]');
+    expect(context.prompt).not.toContain('evt-other');
+    expect(context.prompt).toContain('Explain this entity');
   });
 
-  it('excludes evidence belonging to other processes', () => {
-    const other: EventEnvelope = { ...event, event_id: 'evt-2', process_instance_id: 'other' };
-    const prompt = buildPrompt('en', process, [], [other]);
-    expect(prompt).not.toContain('evt-2');
+  it('separates derived/inferred relationships from observations', () => {
+    const context = buildAiContext('en', chromeGraph, null, events, 'analyze_behavior');
+    // CONTAINS grouping edges are inferences, PARENT_OF is observed.
+    expect(context.inferences.some((line) => line.includes('CONTAINS'))).toBe(true);
+    expect(context.observations.some((line) => line.includes('PARENT_OF'))).toBe(true);
+    expect(context.prompt).toContain('## Inferences');
+    expect(context.prompt).toContain('## Limitations');
   });
 
-  it('states honestly when nothing was observed', () => {
-    const prompt = buildPrompt('en', null, [], []);
-    expect(prompt).toContain('None observed.');
-  });
-});
-
-describe('filterEvents', () => {
-  it('filters by timeline tab category', () => {
-    const fileEvent: EventEnvelope = { ...event, event_id: 'evt-3', event_type: 'file_write' };
-    expect(filterEvents([event, fileEvent], 'dns')).toEqual([event]);
-    expect(filterEvents([event, fileEvent], 'files')).toEqual([fileEvent]);
-    expect(filterEvents([event, fileEvent], 'timeline')).toHaveLength(2);
-    expect(filterEvents([event, fileEvent], 'packets')).toEqual([]);
+  it('marks the selected relationship and states truncation limits', () => {
+    const selected = chromeGraph.relationships[0];
+    const truncated = {
+      ...chromeGraph,
+      truncated: true,
+      counts: { total_neighbors: 2500, returned_neighbors: 4, omitted_neighbors: 2496 },
+    };
+    const context = buildAiContext('en', truncated, selected, [], 'explain_relationship');
+    expect(context.prompt).toContain('[SELECTED]');
+    expect(context.limitations.some((line) => line.includes('2496'))).toBe(true);
+    expect(context.limitations.some((line) => line.includes('No events'))).toBe(true);
   });
 });
