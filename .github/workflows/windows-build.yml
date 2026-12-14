@@ -54,20 +54,28 @@ jobs:
         run: |
           cargo build --release -p ei-windows-service -p ei-service-installer
           cargo build --release -p endpoint-intelligence-desktop --features custom-protocol
-      - name: Regression guard - desktop exe must not reference the dev URL
+      - name: Regression guard - desktop exe must embed the built frontend
         shell: pwsh
         run: |
-          $config = Get-Content apps/desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
-          $devUrl = $config.build.devUrl
-          if (-not $devUrl) { throw "devUrl missing from tauri.conf.json; guard cannot run" }
+          # v0.1.0-alpha shipped a desktop exe that loaded the Vite devUrl
+          # because custom-protocol was off. The devUrl string itself stays
+          # in the embedded Tauri config even in production builds, so the
+          # meaningful check is that the built frontend assets are embedded
+          # in the exe (asset map), which only happens with custom-protocol.
+          $index = Get-Content apps/desktop/dist/index.html -Raw
+          $assets = [regex]::Matches($index, '(?:src|href)="/?(assets/[^"]+)"') |
+            ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+          if (-not $assets) { throw "no frontend assets found in dist/index.html; guard cannot run" }
           $exe = "target/release/endpoint-intelligence-desktop.exe"
           $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path $exe))
           $ascii = [System.Text.Encoding]::ASCII.GetString($bytes)
-          $utf16 = [System.Text.Encoding]::Unicode.GetString($bytes)
-          if ($ascii.Contains($devUrl) -or $utf16.Contains($devUrl)) {
-            throw "desktop exe references dev URL $devUrl - frontend is not embedded (custom-protocol feature missing?)"
+          foreach ($asset in $assets) {
+            $name = Split-Path $asset -Leaf
+            if (-not $ascii.Contains($name)) {
+              throw "frontend asset $name not embedded in desktop exe (custom-protocol feature missing?)"
+            }
+            Write-Host "OK: embedded asset $name"
           }
-          Write-Host "OK: desktop exe does not reference $devUrl"
       - name: Package alpha zip
         shell: pwsh
         run: .\infrastructure\packaging\package-alpha.ps1 -Version "${{ inputs.version }}"
