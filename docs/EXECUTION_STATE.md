@@ -1,6 +1,6 @@
 # Execution State — Endpoint Intelligence
 
-Last updated: 2026-12-14 (alpha.5 desktop white-screen fix published).
+Last updated: 2026-12-14 (alpha.6 white-screen + numeric-timestamp fix published).
 
 ## Current state
 
@@ -15,7 +15,7 @@ Last updated: 2026-12-14 (alpha.5 desktop white-screen fix published).
   `06-known-limitations.md`. Artifacts unsigned; version 0.1.0.
 - Governing plan: `SOURCE_OF_TRUTH.md`. Visual contract: mockups 02
   (ribbon workspace) + 01 (Arabic RTL).
-- **Windows alpha download ready:** prerelease **v0.1.0-alpha.5**
+- **Windows alpha download ready:** prerelease **v0.1.0-alpha.6**
   (service + desktop zip, unsigned, README-RUN ar/en). Alpha desktop
   loaded Vite devUrl (localhost); alpha.1 dropped every pipe client
   (impersonation before read, 0x80070558 → client os error 233);
@@ -25,10 +25,10 @@ Last updated: 2026-12-14 (alpha.5 desktop white-screen fix published).
   response exceeded the 4 MiB single-frame IPC cap on every refresh;
   alpha.4 IPC was clean but the desktop white-screened on first refresh
   (frontend/service contract mismatch + unbounded topology render, no
-  error boundary). All superseded. Alpha.5 keeps IPC protocol v2
+  error boundary). All superseded. Alpha.6 keeps IPC protocol v2
   chunked responses and adds contract adapters, payload sanitization,
   bounded topology rendering with hidden counts, and a localized error
-  boundary. Use alpha.5 service + desktop together. Awaiting Abdullah's real-Windows verification (console mode
+  boundary. Use alpha.6 service + desktop together (alpha.5 superseded: timeline adapter dropped numeric epoch-ms events). Awaiting Abdullah's real-Windows verification (console mode
   first; install only with explicit approval).
 - Next: Abdullah real-Windows verification + fix round; ETW TDH payload
   decoding; subscribe streaming; approval-token issuance; installer.

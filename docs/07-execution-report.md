@@ -237,3 +237,24 @@ environment values or secrets).
   + real-Windows verification in console mode, no install; report
   whether data loads without white screen and screenshot any error
   state.
+
+### Alpha.6 addendum — numeric timestamp contract completion
+
+Independent diagnostic review confirmed the alpha.5 root cause and
+flagged that backend event/process timestamps are numeric epoch-ms and
+collectors carry `collector_id`. Alpha.5's timeline adapter required
+string timestamps and would have dropped real timeline events (no
+crash, but lost data). Alpha.6 converts numeric epoch-ms timestamps to
+ISO in the adapters, maps `collector_id` to collector name, stops
+claiming local-AI availability from endpoint presence alone, and the
+first-refresh regression test now includes a numeric-timestamp
+`process.started` timeline event asserted visible. Verification:
+commit `b720a77`; CI 49261325891 SUCCESS; Windows build 49262280626
+SUCCESS; prerelease **v0.1.0-alpha.6**, zip 6,919,694 bytes, SHA-256
+`ebace47631ad295334adff581e77eeb857d4e776b83ba09499e1a55c5c104c40`,
+re-download matched `SHA256SUMS.txt` (119 bytes, SHA-256
+`c96d592133c4b5effa7b9da21ff0b032b0fe98c32284c85cb15b17225c643739`) and
+GitHub digests; alpha.5 notes marked SUPERSEDED; §6 PASS.
+- **Open:** Abdullah re-download alpha.6 (service + desktop together),
+  console mode, no install; confirm data + timeline load without
+  white screen.

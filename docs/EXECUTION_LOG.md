@@ -159,3 +159,17 @@ this file is the history behind it.
   SUPERSEDED; §6 PASS.
 - **Open:** Abdullah re-download alpha.5 (service + desktop together) +
   real-Windows verification, console mode, no install.
+
+## 2026-12-14 — Alpha.6 addendum (numeric timestamps)
+
+- Diagnostic review confirmed alpha.5 root cause; backend timestamps
+  are numeric epoch-ms and collectors carry `collector_id`. Alpha.5
+  timeline adapter would drop numeric-timestamp events.
+- Fix: epoch-ms→ISO conversion in adapters, `collector_id` mapping,
+  honest local-AI availability; regression test asserts numeric
+  timeline event visible.
+- Verified: commit `b720a77`; CI 49261325891 SUCCESS; Windows build
+  49262280626 SUCCESS; alpha.6 zip 6,919,694 bytes SHA-256
+  `ebace47631ad295334adff581e77eeb857d4e776b83ba09499e1a55c5c104c40`
+  re-download matched; alpha.5 SUPERSEDED; §6 PASS.
+- Open: Abdullah re-download alpha.6 + real-Windows verification.
