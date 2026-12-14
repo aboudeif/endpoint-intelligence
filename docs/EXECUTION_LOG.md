@@ -135,3 +135,27 @@ this file is the history behind it.
   SUPERSEDED; §6 PASS.
 - **Open:** Abdullah re-download alpha.4 (service + desktop together) +
   real-Windows verification, console mode, no install.
+
+## 2026-12-14 — Alpha.5 fix (desktop white screen on first refresh)
+
+- **Incident:** alpha.4 service log clean, but desktop became a white
+  frame on connect/first refresh; refresh restored shell without data,
+  then white again.
+- **Cause:** deterministic frontend/service contract mismatch threw in
+  render (files/registry `records` vs activities/changes, resources
+  without `series`, flat AI status vs local/cloud, status without
+  hostname/counts) with no error boundary; unbounded topology render
+  compounded it (2,500 processes → 35,681 DOM nodes, 442,968 px canvas
+  in reproduction).
+- **Fix:** contract adapters for all query payloads, payload
+  sanitization/dedupe, bounded topology (144 nodes/48 leaves/depth 24)
+  with hidden counts, localized error boundary + async error surfacing,
+  isolated clock, pruned history.
+- **Verified:** commit `8694f81`; CI 49258405997 SUCCESS (Rust 122,
+  Vitest 23/23 incl. shell→first-refresh backend-shape large-scale
+  test); Windows build 49259353562 SUCCESS; alpha.5 zip 6,919,888 bytes
+  SHA-256 `8ad1487b763740cade3b5120e461545a2ea5adadf32314dec489ddea426e3888`
+  re-download matched SHA256SUMS + GitHub digest; alpha.4 notes marked
+  SUPERSEDED; §6 PASS.
+- **Open:** Abdullah re-download alpha.5 (service + desktop together) +
+  real-Windows verification, console mode, no install.

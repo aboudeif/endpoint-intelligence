@@ -189,3 +189,51 @@ is in en/ar i18n; no hardcoded environment values or secrets).
 - **Open:** Abdullah re-download alpha.4 (service + desktop together;
   protocol v2 rejects mixed pairs) + real-Windows verification in
   console mode, no install.
+
+## Alpha.5 fix — desktop white screen on first refresh (2026-12-14)
+
+Abdullah's alpha.4 service log was clean (pipe listening, desktop
+authenticated as admin, no IPC errors), but the entire desktop window
+became a white frame as soon as it connected; refresh restored the
+shell without drawing, then it went white again after the first data
+cycle. Diagnosis found two compounding causes. (1) A deterministic
+frontend/service contract mismatch threw during first-refresh render:
+files and registry payloads carry `records` while the UI dereferenced
+`activities`/`changes`, resources had no `series`, AI status was flat
+while the UI dereferenced `local`/`cloud` objects, and status had no
+`hostname`/`counts`; with no React error boundary, the throw blanked
+the whole window. (2) Topology rendering was unbounded: reproducing
+with the actual Topology component at 2,500 processes produced 2,500
+node cards, 2,499 edges, 35,681 DOM nodes, and a 442,968 px canvas.
+
+Fix: contract adapters for status/files/registry/services/resources/
+detections/investigations/AI/policies/timeline guarantee every
+array/object the render path dereferences; process/connection payloads
+are sanitized and deduplicated; topology rendering is bounded
+(144 nodes / 48 leaves / depth 24, named constants with rationale)
+with honest hidden counts and focus-by-selection expansion; layout is
+iterative and cycle-safe; a localized Arabic/English error boundary
+and async-error surfacing ensure failures never present as a blank
+white window; the one-second clock no longer rerenders the workspace
+and per-process history is pruned. Regression tests render the app
+shell, resolve the first refresh with the service's actual payload
+shapes at 2,500-process scale, and assert bounded topology output with
+no error boundary.
+
+Verification: code commit `8694f81`; main CI run 49258405997 SUCCESS
+(fmt, clippy, Rust 122 tests including large-payload persistent-pipe
+smoke, frontend typecheck, Vitest 23/23, build); Windows build run
+49259353562 SUCCESS; prerelease **v0.1.0-alpha.5** published, zip
+`endpoint-intelligence-0.1.0-alpha.5-windows-x64.zip` 6,919,888 bytes,
+SHA-256 `8ad1487b763740cade3b5120e461545a2ea5adadf32314dec489ddea426e3888`,
+re-downloaded and matched against `SHA256SUMS.txt` (119 bytes, SHA-256
+`66a48d93520be03c48026315cc9e86f73a3bc4faf3268ceef7b94a2bfa6a6457`) and
+GitHub asset digests; zip contents verified. Alpha.4 release notes
+marked SUPERSEDED. §6 compliance audit of changed files PASS (topology
+caps are named constants with rationale; summary/error text is in
+en/ar i18n; test scale values are named constants; no hardcoded
+environment values or secrets).
+- **Open:** Abdullah re-download alpha.5 (service + desktop together)
+  + real-Windows verification in console mode, no install; report
+  whether data loads without white screen and screenshot any error
+  state.
