@@ -51,7 +51,7 @@ resources / protocols panels for the selected process, and an activity
 timeline with playback. Top-level tabs: Processes, Network,
 Files, Time, Investigation, Control.
 
-![Endpoint Intelligence process graph mockup](docs/mockups/01-process-graph.png-)
+![Endpoint Intelligence process graph mockup]()
 
 The mockup is a visual contract for layout and information design. Values shown
 in it are illustrative mock data, not captured telemetry. No screen may ship
