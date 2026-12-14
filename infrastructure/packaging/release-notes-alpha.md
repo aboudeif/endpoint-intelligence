@@ -1,32 +1,38 @@
-## Endpoint Intelligence 0.1.0-alpha.4 (Windows x64)
+## Endpoint Intelligence 0.1.0-alpha.5 (Windows x64)
 
 Downloadable alpha: Windows Service + desktop app in one zip, so the
 product can be tried on a real Windows 11 machine without building from
 source.
 
-**Fix in alpha.4:** alpha.3 authenticated on a real Windows machine,
-then every refresh failed with `IPC write failed; closing connection
-error=frame of 5825029 bytes exceeds maximum 4194304 bytes`. The service
-sent each query response as one IPC frame, so a real machine's topology
-payload (all active processes and connections, with full records
-duplicated inside graph entity attributes) exceeded the 4 MiB frame cap;
-CI passed only because the runner has few processes. IPC protocol v2
-now splits logical responses into bounded chunk frames (4 MiB frame cap
-kept; 64 MiB assembled-response cap, both config-centralized and
-validated) and the desktop client assembles them. Topology entity
-attributes are summaries with full records carried once, topology is
-not truncated, and other list responses apply the query limit with
-honest total/returned/truncated metadata shown in the UI. The windows-CI
-smoke test seeds 2,500 synthetic processes and 2,500 connections plus
-large events/records so topology and timeline payloads exceed the old
-4 MiB cap, drives two full refresh cycles through the shipped desktop
-PipeClient, and asserts one authentication and no "exceeds maximum" or
-frame-error log lines. **Do not use v0.1.0-alpha.3 or earlier;
+**Fix in alpha.5:** alpha.4 connected cleanly on a real Windows machine
+(service authenticated the desktop, no IPC errors), but the desktop
+turned into a completely white frame as soon as the first refresh
+delivered real-machine data; refreshing briefly restored the shell
+without drawing, then it went white again. The topology view rendered
+every process as a DOM card on an unbounded canvas — at 2,500 processes
+that is 2,500 cards, ~35,700 DOM nodes, and a ~443,000px-wide canvas —
+and the app had no render error boundary, so a first-data render
+failure/freeze blanked the whole window. A deterministic
+frontend/service contract mismatch also threw on first data: files and
+registry payloads carry `records` (the UI dereferenced
+activities/changes), resources had no `series`, AI status was flat
+(the UI dereferenced local/cloud objects), and status had no
+hostname/counts. Alpha.5 adds contract adapters guaranteeing every
+array/object the render path dereferences, and its first-refresh test
+uses the service's actual payload shapes at 2,500-process scale.
+Alpha.5 also bounds topology
+rendering (144 nodes / 48 leaves / depth 24, config-centralized) with
+lazy-expansion hidden-branch counts and selected-process focus, adds a
+localized React error boundary with visible error details instead of a
+blank screen, surfaces async interface errors, sanitizes malformed or
+duplicate process/connection records before render, and stops the
+one-second clock from re-rendering the whole workspace. Regression
+tests render the actual App shell through a first refresh and the
+Topology component at 2,500-process scale, asserting bounded DOM/canvas
+and no error boundary. **Do not use v0.1.0-alpha.4 or earlier;
 superseded by this release.** Run instructions (Arabic + English) are
 in `README-RUN.md` inside the zip: **console mode first, no install**.
-Use the alpha.4 service and desktop together: protocol v2 intentionally
-rejects mixed alpha.3/alpha.4 pairs instead of mis-parsing chunked
-responses.
+Use the alpha.5 service and desktop together.
 
 ### Honest status
 

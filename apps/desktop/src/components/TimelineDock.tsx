@@ -37,8 +37,8 @@ export function TimelineDock({ events, processes, onSelectProcess, t }: Timeline
     () => filtered.map((e) => new Date(e.occurred_at).getTime()).filter((n) => !Number.isNaN(n)),
     [filtered],
   );
-  const minMs = times.length ? Math.min(...times) : 0;
-  const maxMs = times.length ? Math.max(...times) : 0;
+  const minMs = times.reduce((min, value) => Math.min(min, value), times[0] ?? 0);
+  const maxMs = times.reduce((max, value) => Math.max(max, value), times[0] ?? 0);
 
   useEffect(() => {
     if (!playing) return;

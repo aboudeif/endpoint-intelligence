@@ -14,8 +14,8 @@ export function Sparkline({ values, color, width = DEFAULT_WIDTH, height = DEFAU
   if (values.length < 2) {
     return <svg width={width} height={height} aria-hidden="true" />;
   }
-  const max = Math.max(...values, 1);
-  const min = Math.min(...values, 0);
+  const max = values.reduce((current, value) => Math.max(current, value), 1);
+  const min = values.reduce((current, value) => Math.min(current, value), 0);
   const range = max - min || 1;
   const stepX = (width - PADDING * 2) / (values.length - 1);
   const points = values

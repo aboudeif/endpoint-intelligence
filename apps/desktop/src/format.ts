@@ -48,16 +48,17 @@ export function formatDateTime(iso: string | null | undefined): string {
 
 /** Two-letter avatar initials from a process name, e.g. "chrome.exe" -> "CH". */
 export function initials(name: string): string {
-  const base = name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9]/g, '');
+  const base = String(name ?? '').replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9]/g, '');
   if (!base) return '?';
   return base.slice(0, 2).toUpperCase();
 }
 
 /** Stable hue (0-359) for a process avatar, derived from its name. */
 export function avatarHue(name: string): number {
+  const text = String(name ?? '');
   let hash = 0;
-  for (let i = 0; i < name.length; i += 1) {
-    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  for (let i = 0; i < text.length; i += 1) {
+    hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
   }
   return hash % 360;
 }

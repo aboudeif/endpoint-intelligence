@@ -98,6 +98,16 @@ const en = {
   truncatedRows: 'Showing the first rows only.',
   truncatedResults: 'Some lists reached the service result limit; totals in the service response are higher than the rows shown.',
   refreshNow: 'Refresh now',
+  topologyShowing: 'Showing',
+  topologyOfProcesses: 'of',
+  topologyProcesses: 'processes',
+  topologyHiddenHint:
+    'The graph is capped for responsiveness; hidden branches are counted on their parent. Search or select a process to focus it.',
+  frontendError: 'Interface error',
+  frontendErrorBody:
+    'The interface hit an unexpected error and stopped rendering this view instead of showing a blank screen. The error is shown below; reload the interface to try again.',
+  reloadInterface: 'Reload interface',
+  errorDetails: 'Error details',
 
   cardNetwork: 'Network',
   cardFiles: 'Files',
@@ -336,6 +346,16 @@ const ar: Record<MessageKey, string> = {
   truncatedRows: 'يُعرض أول الصفوف فقط.',
   truncatedResults: 'وصلت بعض القوائم إلى حد نتائج الخدمة؛ الإجماليات في استجابة الخدمة أعلى من الصفوف المعروضة.',
   refreshNow: 'حدّث الآن',
+  topologyShowing: 'يُعرض',
+  topologyOfProcesses: 'من',
+  topologyProcesses: 'عملية',
+  topologyHiddenHint:
+    'الرسم محدود للحفاظ على الاستجابة؛ الفروع المخفية محسوبة على العملية الأب. ابحث أو اختر عملية للتركيز عليها.',
+  frontendError: 'خطأ في الواجهة',
+  frontendErrorBody:
+    'واجهت الواجهة خطأ غير متوقع وتوقفت عن عرض هذا المشهد بدلًا من إظهار شاشة بيضاء. الخطأ ظاهر أدناه؛ أعد تحميل الواجهة للمحاولة مجددًا.',
+  reloadInterface: 'إعادة تحميل الواجهة',
+  errorDetails: 'تفاصيل الخطأ',
 
   cardNetwork: 'الشبكة',
   cardFiles: 'الملفات',

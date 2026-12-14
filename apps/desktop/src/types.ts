@@ -38,7 +38,7 @@ export interface StatusPayload {
   hostname: string;
   profile: string;
   collectors: CollectorHealth[];
-  counts: {
+  counts?: {
     running: number;
     suspended: number;
     exited: number;

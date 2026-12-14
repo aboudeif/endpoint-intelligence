@@ -350,3 +350,37 @@ input, select, textarea { font-family: inherit; color: var(--text); }
   padding: 8px 10px; border: 1px solid var(--border);
   border-radius: var(--radius-small); background: var(--surface); min-width: 200px;
 }
+
+/* ---------- topology budget summary + error boundary ---------- */
+.topology-summary {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted, var(--surface));
+  color: var(--muted);
+  font-size: 12px;
+}
+.error-boundary {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--text);
+}
+.error-boundary-card {
+  width: min(760px, 100%);
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.error-boundary-card pre {
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 12px;
+}

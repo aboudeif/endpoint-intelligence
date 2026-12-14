@@ -37,6 +37,20 @@ import {
   recordRefreshFailure,
   recordRefreshSuccess,
 } from './refreshPolicy';
+import {
+  normalizeAiStatusPayload,
+  normalizeDetectionsPayload,
+  normalizeFilesPayload,
+  normalizeInvestigationsPayload,
+  normalizePoliciesPayload,
+  normalizeRegistryPayload,
+  normalizeResourcesPayload,
+  normalizeServicesPayload,
+  normalizeStatusPayload,
+  normalizeTimelinePayload,
+  sanitizeConnections,
+  sanitizeProcesses,
+} from './normalize';
 import { buildPrompt } from './prompt';
 import { LAYOUT } from './theme';
 import type {
@@ -87,12 +101,24 @@ function download(filename: string, content: string, type: string) {
   URL.revokeObjectURL(url);
 }
 
+function Clock() {
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(new Date()), CLOCK_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <span className="clock" dir="ltr">
+      {formatClock(clock)}
+    </span>
+  );
+}
+
 export default function App() {
   const [lang, setLang] = useState<Language>(() => stored(STORAGE_KEYS.language, LANGUAGES, DEFAULT_LANGUAGE));
   const [theme, setTheme] = useState<ThemeName>(() => stored(STORAGE_KEYS.theme, ['light', 'dark'], DEFAULT_THEME));
   const [section, setSection] = useState<Section>('home');
   const [live, setLive] = useState(true);
-  const [clock, setClock] = useState(() => new Date());
   const [search, setSearch] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -129,7 +155,7 @@ export default function App() {
   const historyRef = useRef<Map<string, number[]>>(new Map());
   const refreshInFlightRef = useRef(false);
   const refreshBackoffRef = useRef(initialRefreshBackoff());
-  const [, setHistoryTick] = useState(0);
+  const [historyTick, setHistoryTick] = useState(0);
 
   const t = useCallback((key: MessageKey) => translate(lang, key), [lang]);
 
@@ -149,9 +175,20 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setClock(new Date()), CLOCK_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, []);
+    const report = (message: string) => {
+      console.error('[endpoint-intelligence] interface error', message);
+      setToast(`${t('frontendError')}: ${message}`);
+    };
+    const onError = (event: ErrorEvent) => report(event.message || String(event.error ?? ''));
+    const onRejection = (event: PromiseRejectionEvent) =>
+      report(event.reason instanceof Error ? event.reason.message : String(event.reason));
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onRejection);
+    return () => {
+      window.removeEventListener('error', onError);
+      window.removeEventListener('unhandledrejection', onRejection);
+    };
+  }, [t]);
 
   const refresh = useCallback(async (force = false) => {
     // At most one refresh in flight: the interval must not queue another
@@ -180,7 +217,7 @@ export default function App() {
     }
     refreshBackoffRef.current = recordRefreshSuccess();
     setUnavailable(null);
-    setStatus(statusResult.data);
+    setStatus(normalizeStatusPayload(statusResult.data));
 
     const [topo, timeline, conns, fileRes, regRes, svcRes, resRes, detRes, invRes, aiRes, polRes] =
       await Promise.all([
@@ -198,30 +235,41 @@ export default function App() {
       ]);
 
     if (topo.ok) {
-      setTopology(topo.data);
-      for (const proc of topo.data.processes) {
+      const processes = sanitizeProcesses(topo.data.processes);
+      const topologyConnections = sanitizeConnections(topo.data.connections);
+      setTopology({ ...topo.data, processes, connections: topologyConnections });
+      const currentIds = new Set(processes.map((proc) => proc.instance_id));
+      for (const id of historyRef.current.keys()) {
+        if (!currentIds.has(id)) historyRef.current.delete(id);
+      }
+      for (const proc of processes) {
         const series = historyRef.current.get(proc.instance_id) ?? [];
         series.push(proc.cpu_percent);
         historyRef.current.set(proc.instance_id, series.slice(-HISTORY_POINTS));
       }
       setHistoryTick((n) => n + 1);
       setSelectedId((prev) => {
-        if (prev && topo.data.processes.some((p) => p.instance_id === prev)) return prev;
-        const firstRunning = topo.data.processes.find((p) => p.status.toLowerCase().includes('run'));
-        return (firstRunning ?? topo.data.processes[0])?.instance_id ?? null;
+        if (prev && processes.some((p) => p.instance_id === prev)) return prev;
+        const firstRunning = processes.find((p) => p.status.toLowerCase().includes('run'));
+        return (firstRunning ?? processes[0])?.instance_id ?? null;
       });
+      if (!conns.ok) setConnections(topologyConnections);
     }
-    if (timeline.ok) setEvents(timeline.data.events);
-    if (conns.ok) setConnections(conns.data.connections);
-    else if (topo.ok) setConnections(topo.data.connections);
-    if (fileRes.ok) setFiles(fileRes.data);
-    if (regRes.ok) setRegistry(regRes.data);
-    if (svcRes.ok) setServices(svcRes.data);
-    if (resRes.ok) setResources(resRes.data);
-    if (detRes.ok) setDetections(detRes.data);
-    if (invRes.ok) setInvestigations(invRes.data);
-    if (aiRes.ok) setAi(aiRes.data);
-    if (polRes.ok) setPolicies(polRes.data);
+    if (timeline.ok) setEvents(normalizeTimelinePayload(timeline.data).events);
+    if (conns.ok) setConnections(sanitizeConnections(conns.data.connections));
+    if (fileRes.ok) setFiles(normalizeFilesPayload(fileRes.data));
+    if (regRes.ok) setRegistry(normalizeRegistryPayload(regRes.data));
+    if (svcRes.ok) setServices(normalizeServicesPayload(svcRes.data));
+    if (resRes.ok) {
+      const next = normalizeResourcesPayload(resRes.data);
+      setResources((prev) => ({
+        series: [...(prev?.series ?? []), ...next.series].slice(-HISTORY_POINTS),
+      }));
+    }
+    if (detRes.ok) setDetections(normalizeDetectionsPayload(detRes.data));
+    if (invRes.ok) setInvestigations(normalizeInvestigationsPayload(invRes.data));
+    if (aiRes.ok) setAi(normalizeAiStatusPayload(aiRes.data));
+    if (polRes.ok) setPolicies(normalizePoliciesPayload(polRes.data));
     } finally {
       refreshInFlightRef.current = false;
     }
@@ -249,7 +297,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [selectedId, unavailable, topology]);
+  }, [selectedId, unavailable]);
 
   const processes = useMemo(() => topology?.processes ?? [], [topology]);
   const selected = processes.find((p) => p.instance_id === selectedId) ?? null;
@@ -276,7 +324,7 @@ export default function App() {
   };
 
   const lastResource = resources?.series[resources.series.length - 1];
-  const side: SideCardData = {
+  const side: SideCardData = useMemo(() => ({
     networkCount: connections.length,
     networkRxBps: processes.reduce((sum, p) => sum + p.net_rx_bps, 0),
     networkTxBps: processes.reduce((sum, p) => sum + p.net_tx_bps, 0),
@@ -290,7 +338,22 @@ export default function App() {
         : formatBytes(lastResource.memory)
       : '—',
     diskBps: lastResource?.disk ?? null,
-  };
+  }), [connections.length, processes, files, registry, services, lastResource]);
+
+  const cpuHistory = useMemo(() => resources?.series.map((point) => point.cpu) ?? [], [resources]);
+  const memoryHistory = useMemo(
+    () => resources?.series.map((point) => point.memory) ?? [],
+    [resources],
+  );
+  const diskHistory = useMemo(() => resources?.series.map((point) => point.disk) ?? [], [resources]);
+  const toggleCollapsed = useCallback((id: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   const runControl = useCallback(
     async (action: string, params: Record<string, unknown>) => {
@@ -570,21 +633,15 @@ export default function App() {
             selectedId={selectedId}
             onSelect={setSelectedId}
             collapsed={collapsed}
-            onToggleCollapse={(id) =>
-              setCollapsed((prev) => {
-                const next = new Set(prev);
-                if (next.has(id)) next.delete(id);
-                else next.add(id);
-                return next;
-              })
-            }
+            onToggleCollapse={toggleCollapsed}
             zoom={zoom}
             history={historyRef.current}
+            historyVersion={historyTick}
             filters={filters}
             side={side}
-            cpuHistory={resources?.series.map((s) => s.cpu) ?? []}
-            memoryHistory={resources?.series.map((s) => s.memory) ?? []}
-            diskHistory={resources?.series.map((s) => s.disk) ?? []}
+            cpuHistory={cpuHistory}
+            memoryHistory={memoryHistory}
+            diskHistory={diskHistory}
             t={t}
           />
         );
@@ -615,7 +672,7 @@ export default function App() {
         >
           <span className="dot dot-running" /> {live ? t('live') : t('paused')} {live ? '❚❚' : '▶'}
         </button>
-        <span className="clock" dir="ltr">{formatClock(clock)}</span>
+        <Clock />
         <div className="search-box">
           <input
             ref={searchRef}

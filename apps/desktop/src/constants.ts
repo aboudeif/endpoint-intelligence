@@ -21,6 +21,18 @@ export const PLAYBACK_TICK_MS = 500;
 /** Maximum rows rendered in any data table before truncation note. */
 export const MAX_TABLE_ROWS = 200;
 
+/**
+ * Topology rendering budgets (plan §4.7). A real machine can return
+ * thousands of processes; rendering all of them created tens of
+ * thousands of DOM nodes and a canvas hundreds of thousands of pixels
+ * wide, freezing/blanking the WebView. The graph therefore renders a
+ * bounded lazy-expansion frontier and reports the hidden remainder.
+ * 48 leaves × 236px node pitch keeps the canvas under ~12k CSS pixels.
+ */
+export const MAX_TOPOLOGY_NODES = 144;
+export const MAX_TOPOLOGY_LEAVES = 48;
+export const MAX_TOPOLOGY_DEPTH = 24;
+
 export const COLLECTION_PROFILES = ['standard', 'deep', 'forensic'] as const;
 export type CollectionProfile = (typeof COLLECTION_PROFILES)[number];
 

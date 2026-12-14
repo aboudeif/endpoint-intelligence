@@ -3,10 +3,15 @@
  * parent→child solid edges, dashed links to side entity cards
  * (Network/Files/Registry/Services left, CPU/Memory/Disk/GPU right).
  */
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { avatarHue, formatBytes, formatPercent, formatRate, initials } from '../format';
 import type { MessageKey } from '../i18n';
-import { descendantCount, layoutTopology } from '../layout';
+import {
+  MAX_TOPOLOGY_DEPTH,
+  MAX_TOPOLOGY_LEAVES,
+  MAX_TOPOLOGY_NODES,
+} from '../constants';
+import { layoutTopology } from '../layout';
 import { COLORS, LAYOUT } from '../theme';
 import type { ProcessInstance } from '../types';
 import { Sparkline } from './Sparkline';
@@ -39,6 +44,7 @@ interface TopologyProps {
   onToggleCollapse: (instanceId: string) => void;
   zoom: number;
   history: ReadonlyMap<string, number[]>;
+  historyVersion: number;
   filters: EntityFilters;
   side: SideCardData;
   cpuHistory: number[];
@@ -50,16 +56,25 @@ interface TopologyProps {
 const SIDE_GUTTER = LAYOUT.sideCardWidth + 72;
 
 function statusClass(status: string): string {
-  const s = status.toLowerCase();
+  const s = String(status ?? '').toLowerCase();
   if (s.includes('run')) return 'dot dot-running';
   if (s.includes('suspend')) return 'dot dot-suspended';
   if (s.includes('exit')) return 'dot dot-exited';
   return 'dot dot-unknown';
 }
 
-export function Topology(props: TopologyProps) {
+export const Topology = memo(function Topology(props: TopologyProps) {
   const { processes, selectedId, onSelect, collapsed, onToggleCollapse, zoom, history, filters, side, t } = props;
-  const layout = useMemo(() => layoutTopology(processes, collapsed), [processes, collapsed]);
+  const layout = useMemo(
+    () =>
+      layoutTopology(processes, collapsed, {
+        maxVisibleNodes: MAX_TOPOLOGY_NODES,
+        maxLeafNodes: MAX_TOPOLOGY_LEAVES,
+        maxDepth: MAX_TOPOLOGY_DEPTH,
+        focusId: selectedId,
+      }),
+    [processes, collapsed, selectedId],
+  );
   const byId = useMemo(() => new Map(processes.map((p) => [p.instance_id, p])), [processes]);
   const childIds = useMemo(() => {
     const set = new Set<string>();
@@ -119,6 +134,13 @@ export function Topology(props: TopologyProps) {
   const cardY = (index: number) => index * (LAYOUT.sideCardHeight + LAYOUT.sideCardGap) + 8;
 
   return (
+    <>
+      {layout.hiddenCount > 0 && (
+        <div className="topology-summary" role="status">
+          {t('topologyShowing')} {layout.visibleIds.length} {t('topologyOfProcesses')}{' '}
+          {layout.totalCount} {t('topologyProcesses')}. {t('topologyHiddenHint')}
+        </div>
+      )}
     <div className="canvas-scroll" dir="ltr">
       <div
         className="canvas-inner"
@@ -205,7 +227,7 @@ export function Topology(props: TopologyProps) {
             const proc = byId.get(id);
             const pos = layout.positions.get(id);
             if (!proc || !pos) return null;
-            const hidden = collapsed.has(id) ? descendantCount(processes, id) : 0;
+            const hidden = layout.hiddenDescendantCounts.get(id) ?? 0;
             return (
               <button
                 key={id}
@@ -241,17 +263,20 @@ export function Topology(props: TopologyProps) {
                 <span className="node-spark">
                   <Sparkline values={history.get(id) ?? []} color={COLORS.sparkCpu} width={44} height={16} />
                 </span>
-                {childIds.has(id) && (
+                {(childIds.has(id) || hidden > 0) && (
                   <span
                     className="node-toggle"
                     role="button"
-                    aria-label={collapsed.has(id) ? t('toolExpand') : t('toolCollapse')}
+                    aria-label={hidden > 0 ? t('toolExpand') : t('toolCollapse')}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onToggleCollapse(id);
+                      // Budget-hidden branches expand by focusing the
+                      // parent; user-collapsed branches expand directly.
+                      if (hidden > 0 && !collapsed.has(id)) onSelect(id);
+                      else onToggleCollapse(id);
                     }}
                   >
-                    {collapsed.has(id) ? `+${hidden}` : '−'}
+                    {hidden > 0 ? `+${hidden}` : '−'}
                   </span>
                 )}
               </button>
@@ -260,5 +285,6 @@ export function Topology(props: TopologyProps) {
         </div>
       </div>
     </div>
+    </>
   );
-}
+});
