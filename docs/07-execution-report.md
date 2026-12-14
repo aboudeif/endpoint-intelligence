@@ -171,3 +171,21 @@ service, asserts topology and timeline payloads exceed the old 4 MiB
 cap, drives two full refresh cycles through the shipped desktop client,
 and asserts exactly one authentication and no "exceeds maximum", IPC
 write-failure, frame-error, or broken-pipe log lines.
+Verification: code commits `ad75928` + `a991979` (smoke-seed timestamp
+fix after CI run 49252066263 showed retention pruned historical
+synthetic events); main CI run 49253180882 SUCCESS (fmt, clippy, Rust
+122 tests including the large-payload persistent-pipe smoke test,
+frontend typecheck, Vitest 17/17, build); Windows build run 49254126018
+SUCCESS; prerelease **v0.1.0-alpha.4** published, zip
+`endpoint-intelligence-0.1.0-alpha.4-windows-x64.zip` 6,915,876 bytes,
+SHA-256 `e8a386d985d9e4147205407c20755d4205eebad78b5d7efb6d3c01d85ff3e5e4`,
+re-downloaded and matched against `SHA256SUMS.txt` (119 bytes, SHA-256
+`a3f3b43816d509dc3b3a091667545fe56bd3729c7321bc738dfff3ccfcd8a8d6`) and
+GitHub asset digests; zip contents verified. Alpha.3 release notes
+marked SUPERSEDED. §6 compliance audit of changed files PASS (caps and
+chunk sizes are named, validated, config-centralized constants with
+rationale; synthetic smoke sizes are named constants; truncation text
+is in en/ar i18n; no hardcoded environment values or secrets).
+- **Open:** Abdullah re-download alpha.4 (service + desktop together;
+  protocol v2 rejects mixed pairs) + real-Windows verification in
+  console mode, no install.

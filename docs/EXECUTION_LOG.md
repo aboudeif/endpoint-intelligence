@@ -110,3 +110,28 @@ this file is the history behind it.
   `3da82bf7e4b70378f5fbc3befe90e5b3d0fe55ecbdf7d0296e7d85bf7d7531b2`
   re-download matched; alpha.2 notes marked SUPERSEDED; §6 PASS.
 - **Open:** Abdullah re-download alpha.3 + real-Windows verification.
+
+
+## 2026-12-14 — Alpha.4 fix (IPC response frame-size cap)
+
+- **Incident:** alpha.3 authenticated on Abdullah's Windows machine,
+  then every refresh failed with `frame of 5825029 bytes exceeds
+  maximum 4194304 bytes`.
+- **Cause:** whole logical query responses were capped at one 4 MiB IPC
+  frame; topology returned all active processes/connections with full
+  records duplicated in entity attributes, and several list queries
+  were unbounded/weakly bounded. CI's small runner process set hid it.
+- **Fix:** IPC protocol v2 chunked logical responses (1 MiB preferred
+  chunks, 4 MiB frame cap kept, config-centralized 64 MiB assembled
+  cap); summary topology attributes, complete topology with counts;
+  honest pagination metadata + UI truncation warning; smoke test seeds
+  2,500 processes/connections and large events/records above the old
+  cap through the shipped PipeClient refresh cycle.
+- **Verified:** CI 49253180882 SUCCESS (Rust 122 tests incl. smoke,
+  Vitest 17/17); Windows build 49254126018 SUCCESS; alpha.4 zip
+  6,915,876 bytes SHA-256
+  `e8a386d985d9e4147205407c20755d4205eebad78b5d7efb6d3c01d85ff3e5e4`
+  re-download matched SHA256SUMS + GitHub digest; alpha.3 notes marked
+  SUPERSEDED; §6 PASS.
+- **Open:** Abdullah re-download alpha.4 (service + desktop together) +
+  real-Windows verification, console mode, no install.
