@@ -53,6 +53,17 @@ export const MAX_PROMPT_RELATIONSHIPS = 60;
 /** Short path display: keep at most this many trailing path segments. */
 export const SHORT_PATH_SEGMENTS = 3;
 
+/** Detail lines shown on one graph node card before truncation. */
+export const MAX_NODE_LINES = 6;
+/** Wheel-zoom sensitivity: zoom multiplier change per wheel delta unit. */
+export const WHEEL_ZOOM_FACTOR = 0.0015;
+/** Invisible edge stroke width (px) making thin edges clickable. */
+export const EDGE_HIT_WIDTH = 14;
+/** Event buttons rendered in the time rail (bounded DOM at event scale). */
+export const MAX_EVENT_BUTTONS = 60;
+/** Visible rows of the generated-prompt textarea in the AI sheet. */
+export const AI_PROMPT_ROWS = 10;
+
 export const COLLECTION_PROFILES = ['standard', 'deep', 'forensic'] as const;
 export type CollectionProfile = (typeof COLLECTION_PROFILES)[number];
 

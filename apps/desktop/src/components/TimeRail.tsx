@@ -1,4 +1,4 @@
-import type { Language } from '../constants';
+import { MAX_EVENT_BUTTONS, type Language } from '../constants';
 import { formatEpochMs, formatEpochTime } from '../format';
 import { translate } from '../i18n';
 import {
@@ -22,8 +22,6 @@ export interface TimeRailProps {
   onEventFocus: (event: EventEnvelope) => void;
   onClose: () => void;
 }
-
-const MAX_EVENT_BUTTONS = 60;
 
 /**
  * Compact collapsible time rail (Task I): markers, cursor, playback,

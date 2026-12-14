@@ -699,4 +699,74 @@ mod tests {
             payload.len()
         );
     }
+    #[test]
+    fn dense_connection_neighborhood_is_bounded_at_2500_connections() {
+        // Plan §16.4: large connection counts / dense direct
+        // neighborhood. One process owns 2,500 connections; expanding
+        // the process shows only its scoped Network group, and opening
+        // that group returns a bounded page with exact counts.
+        const CONNECTION_COUNT: usize = 2_500;
+        let connections: Vec<ConnectionRecord> = (0..CONNECTION_COUNT)
+            .map(|i| {
+                let mut conn = ConnectionRecord::new(
+                    format!("conn-{i}"),
+                    "tcp",
+                    "10.0.0.2",
+                    10_000 + i as u16,
+                );
+                conn.process_instance_id = Some("proc-1".into());
+                conn.pid = Some(10);
+                conn.remote_addr = Some("93.184.216.34".into());
+                conn.remote_port = Some(443);
+                conn.first_seen = 300;
+                conn.last_seen = 9_000;
+                conn.attribution = Attribution::Exact;
+                conn
+            })
+            .collect();
+        let graph = build_endpoint_graph(&EndpointGraphInputs {
+            host_id: "H".into(),
+            processes: vec![process("proc-1", 10, None, 100)],
+            connections,
+            services: vec![],
+            services_available: false,
+            services_status_detail: "test".into(),
+            files: vec![],
+            files_status_detail: "test".into(),
+            generated_at_ms: GENERATED_AT,
+        });
+        // Process graph: connections collapse into the Network group.
+        let proc_graph = query(&graph, "proc-1");
+        assert!(ids(&proc_graph).contains(&"group:network:proc-1"));
+        assert!(
+            proc_graph.entities.len() < 10,
+            "process neighborhood stays small, got {}",
+            proc_graph.entities.len()
+        );
+        // Network group: bounded page, exact total/omitted counts.
+        let members = query(&graph, "group:network:proc-1");
+        assert_eq!(
+            members.entities.len(),
+            ei_common::DEFAULT_GRAPH_NEIGHBORHOOD_LIMIT
+        );
+        assert!(members.truncated);
+        assert_eq!(
+            members.counts["total_neighbors"],
+            CONNECTION_COUNT + 1,
+            "2,500 connections plus the scoped process"
+        );
+        assert_eq!(
+            members.counts["omitted_neighbors"],
+            CONNECTION_COUNT + 1 - ei_common::DEFAULT_GRAPH_NEIGHBORHOOD_LIMIT
+        );
+        let payload = serde_json::to_string(&members).unwrap();
+        assert!(
+            payload.len() < 1_000_000,
+            "bounded dense-neighborhood payload, got {} bytes",
+            payload.len()
+        );
+        // Repeated queries are deterministic (back/forward re-entry).
+        let again = query(&graph, "group:network:proc-1");
+        assert_eq!(ids(&members), ids(&again));
+    }
 }

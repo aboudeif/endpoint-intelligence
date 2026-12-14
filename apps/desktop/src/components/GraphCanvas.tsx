@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { MAX_VISIBLE_EDGES, type Language } from '../constants';
+import {
+  EDGE_HIT_WIDTH,
+  MAX_NODE_LINES,
+  MAX_VISIBLE_EDGES,
+  WHEEL_ZOOM_FACTOR,
+  type Language,
+} from '../constants';
 import { avatarHue, initials } from '../format';
 import {
   clampZoom,
@@ -35,10 +41,6 @@ export interface GraphCanvasProps {
   onShowMore: () => void;
   onRetry: () => void;
 }
-
-const MAX_NODE_LINES = 6;
-const WHEEL_ZOOM_FACTOR = 0.0015;
-const EDGE_HIT_WIDTH = 14;
 
 function NodeCard({
   entity,

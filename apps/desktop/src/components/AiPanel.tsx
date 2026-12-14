@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { Language } from '../constants';
+import { AI_PROMPT_ROWS, type Language } from '../constants';
 import { entityDisplayLabel } from '../graph';
 import { translate } from '../i18n';
 import { buildAiContext, type AiAction } from '../prompt';
@@ -146,7 +146,7 @@ export function AiPanel(props: AiPanelProps) {
       {showPrompt ? (
         <label className="ai-prompt-label">
           {t('promptTitle')}
-          <textarea className="ai-prompt" dir="auto" readOnly value={context.prompt} rows={10} />
+          <textarea className="ai-prompt" dir="auto" readOnly value={context.prompt} rows={AI_PROMPT_ROWS} />
         </label>
       ) : null}
 

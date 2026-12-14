@@ -1,38 +1,39 @@
-## Endpoint Intelligence 0.1.0-alpha.6 (Windows x64)
+## Endpoint Intelligence 0.1.0-alpha.7 (Windows x64) — Graph-First UX
 
 Downloadable alpha: Windows Service + desktop app in one zip, so the
 product can be tried on a real Windows 11 machine without building from
 source.
 
-**Fix in alpha.6:** alpha.4 connected cleanly on a real Windows machine
-(service authenticated the desktop, no IPC errors), but the desktop
-turned into a completely white frame as soon as the first refresh
-delivered real-machine data; refreshing briefly restored the shell
-without drawing, then it went white again. The topology view rendered
-every process as a DOM card on an unbounded canvas — at 2,500 processes
-that is 2,500 cards, ~35,700 DOM nodes, and a ~443,000px-wide canvas —
-and the app had no render error boundary, so a first-data render
-failure/freeze blanked the whole window. A deterministic
-frontend/service contract mismatch also threw on first data: files and
-registry payloads carry `records` (the UI dereferenced
-activities/changes), resources had no `series`, AI status was flat
-(the UI dereferenced local/cloud objects), and status had no
-hostname/counts. Alpha.5 adds contract adapters guaranteeing every
-array/object the render path dereferences, and its first-refresh test
-uses the service's actual payload shapes at 2,500-process scale.
-Alpha.5 also bounds topology
-rendering (144 nodes / 48 leaves / depth 24, config-centralized) with
-lazy-expansion hidden-branch counts and selected-process focus, adds a
-localized React error boundary with visible error details instead of a
-blank screen, surfaces async interface errors, sanitizes malformed or
-duplicate process/connection records before render, and stops the
-one-second clock from re-rendering the whole workspace. Regression
-tests render the actual App shell through a first refresh and the
-Topology component at 2,500-process scale, asserting bounded DOM/canvas
-and no error boundary. **Do not use v0.1.0-alpha.4 or earlier;
-superseded by this release.** Run instructions (Arabic + English) are
-in `README-RUN.md` inside the zip: **console mode first, no install**.
-Use the alpha.6 service and desktop together.
+**What alpha.7 is:** the Graph-First UX redesign, built from the
+`feature/graph-first-ux` branch (not merged to `main` — awaiting visual
+approval). Alpha.6 remains the `main` build and is superseded only for
+testing the new interface; use the alpha.7 service and desktop together
+from this zip.
+
+The dashboard/ribbon/table interface is replaced by one continuous
+graph exploration workflow: the Device graph dominates at startup
+(counted Processes / Network / Files / Services / Resources groups, no
+sidebar, no table, no permanent inspector, no large AI panel). Clicking
+a group shows its direct members; clicking a Process, Connection,
+endpoint, File or Service enters that entity's own graph. Back restores
+the previous graph exactly (zoom, pan, filters, historical cursor);
+the breadcrumb jumps to any earlier level. A compact time rail
+(Activity) links events to their entity graphs with historical cursor
+and playback, and AI Help opens a contextual sheet for the focused
+entity (cloud AI stays disabled without explicit consent). Every
+visible node is real collected data or an explicitly marked grouping
+node; inferred links carry attribution indicators; unknown values are
+shown as unknown, never invented. Graph queries are bounded (default
+100 neighbors, exact total/omitted counts) and rendering is bounded,
+verified at 2,500-process and 2,500-connection scale in tests.
+
+**Retest steps** (full Arabic + English version in `README-RUN.md`
+inside the zip): run the service in **console mode, no install**, then
+the desktop; Device → Processes → a process → Network → a connection →
+the endpoint; Back step by step verifying exact restore; breadcrumb
+jump; Activity time rail (event click, historical cursor, playback,
+back to Live); AI Help contextual sheet; Arabic RTL toggle; search
+navigation.
 
 ### Honest status
 
@@ -41,8 +42,8 @@ Use the alpha.6 service and desktop together.
   against `SHA256SUMS.txt`.
 - **Real-Windows verification is pending.** CI on windows-latest builds
   and tests the code (Rust tests + frontend tests green), but live
-  collection behaviour has not yet been proven on a real machine.
-  Findings and screenshots from this alpha are the next step.
+  graph navigation on a real machine is exactly what this alpha is for.
+  Findings and screenshots from this alpha decide the merge to `main`.
 - Service installation is **not** part of this trial; it needs explicit
   approval and preferably an isolated Windows VM. The service registers
   as LocalService, never silently LocalSystem.
@@ -64,5 +65,3 @@ Use the alpha.6 service and desktop together.
 `endpoint-intelligence-installer.exe`, `README-RUN.md`, `LICENSE`,
 `manifest.json`, `SHA256SUMS.txt` (inner file hashes). Desktop app needs
 WebView2 (ships with Windows 11).
-
-Alpha.6 additionally completes the contract adapters for numeric epoch-ms event/process timestamps and collector IDs, so timeline events are preserved rather than dropped.

@@ -109,3 +109,76 @@ describe('radial layout', () => {
     expect(positions.size).toBe(40);
   });
 });
+
+describe('performance-scale navigation (plan §16.4)', () => {
+  it('deep navigation: 60 levels push, breadcrumb and Back unwind exactly', () => {
+    const DEPTH = 60;
+    let stack = createStack(makeNavState(rootGraph, { zoom: 1.1 }));
+    for (let level = 1; level <= DEPTH; level += 1) {
+      const center = entity({ id: `proc-deep-${level}`, label: `deep-${level}.exe` });
+      stack = navigateToEntity(
+        stack,
+        makeNavState(neighborhood(center, [], []), { zoom: 1 + level / 100 }),
+      );
+    }
+    expect(breadcrumbOf(stack)).toHaveLength(DEPTH + 1);
+    expect(stack.current.entityId).toBe(`proc-deep-${DEPTH}`);
+    // Breadcrumb to the middle restores that level's camera exactly.
+    const middle = goToBreadcrumb(stack, 30);
+    expect(middle.current.entityId).toBe('proc-deep-30');
+    expect(middle.current.zoom).toBeCloseTo(1.3);
+    // Back all the way unwinds to the untouched root state.
+    let unwound = stack;
+    for (let level = 0; level < DEPTH; level += 1) unwound = goBack(unwound);
+    expect(isRoot(unwound)).toBe(true);
+    expect(unwound.current.zoom).toBe(1.1);
+    expect(unwound.current.graph).toBe(rootGraph);
+  });
+
+  it('repeated back/forward cycles never corrupt the stack', () => {
+    const CYCLES = 200;
+    let stack = createStack(makeNavState(rootGraph));
+    const groupGraph = neighborhood(processesGroup, [chrome], [
+      rel({ id: 'g1', from: processesGroup.id, to: chrome.id, attribution_method: 'derived_grouping' }),
+    ]);
+    for (let cycle = 0; cycle < CYCLES; cycle += 1) {
+      // Forward: Device → Processes → chrome.exe.
+      stack = navigateToGroup(stack, makeNavState(groupGraph, { zoom: 0.9 }));
+      stack = navigateToEntity(stack, makeNavState(chromeGraph));
+      expect(breadcrumbOf(stack)).toHaveLength(3);
+      // Back twice to the exact root, then forward again next cycle.
+      stack = goBack(goBack(stack));
+      expect(isRoot(stack)).toBe(true);
+      expect(stack.current.graph).toBe(rootGraph);
+    }
+  });
+
+  it('dense neighborhood: 100 returned neighbors stay bounded and non-overlapping', () => {
+    const members = Array.from({ length: 100 }, (_, i) =>
+      entity({
+        id: `conn-${i}`,
+        kind: 'connection',
+        label: `10.0.0.2:${51000 + i} → 93.184.216.34:443`,
+        attributes: { protocol: 'tcp', remote_addr: '93.184.216.34', remote_port: 443 },
+      }),
+    );
+    const graph = neighborhood(
+      chrome,
+      members,
+      members.map((member) =>
+        rel({ id: `r-${member.id}`, from: chrome.id, to: member.id, kind: 'CONNECTS_TO' }),
+      ),
+      {
+        truncated: true,
+        counts: { total_neighbors: 2500, returned_neighbors: 100, omitted_neighbors: 2400 },
+      },
+    );
+    const layout = layoutNeighborhood(graph, 40);
+    expect(layout.placed).toHaveLength(40);
+    expect(layout.hiddenCount).toBe(60);
+    const positions = new Set(layout.placed.map((node) => `${node.x.toFixed(3)},${node.y.toFixed(3)}`));
+    expect(positions.size).toBe(40);
+    // Deterministic under repetition (graph updates during interaction).
+    expect(layoutNeighborhood(graph, 40)).toEqual(layout);
+  });
+});

@@ -13,7 +13,7 @@ on:
       version:
         description: "Package version (tag becomes v<version>)"
         required: true
-        default: "0.1.0-alpha.6"
+        default: "0.1.0-alpha.7"
       publish_release:
         description: "Publish/update the GitHub prerelease"
         type: boolean
@@ -95,6 +95,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # --target pins the tag to the dispatched ref commit (e.g.
+          # feature/graph-first-ux for alpha.7), not the default branch.
           $tag = "v${{ inputs.version }}"
           $zip = "dist/endpoint-intelligence-${{ inputs.version }}-windows-x64.zip"
           gh release view $tag *> $null
@@ -102,6 +104,6 @@ jobs:
             gh release upload $tag $zip dist/SHA256SUMS.txt --clobber
             gh release edit $tag --prerelease --notes-file infrastructure/packaging/release-notes-alpha.md
           } else {
-            gh release create $tag $zip dist/SHA256SUMS.txt --prerelease --title "Endpoint Intelligence ${{ inputs.version }} (Windows alpha)" --notes-file infrastructure/packaging/release-notes-alpha.md
+            gh release create $tag $zip dist/SHA256SUMS.txt --prerelease --target $env:GITHUB_SHA --title "Endpoint Intelligence ${{ inputs.version }} (Windows alpha)" --notes-file infrastructure/packaging/release-notes-alpha.md
           }
           if ($LASTEXITCODE -ne 0) { throw "release publish failed" }
