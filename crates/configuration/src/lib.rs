@@ -39,6 +39,15 @@ pub const MIN_IPC_MAX_MESSAGE_BYTES: usize = 1_024;
 /// IPC requests per second per client: far above UI query rates, low enough
 /// to bound abuse (§13.4 rate limiting).
 pub const DEFAULT_IPC_RATE_LIMIT_PER_SEC: u32 = 100;
+/// First desktop reconnect delay after an IPC failure. Short enough for a
+/// service restart to recover inside one UI poll, long enough to avoid a
+/// tight reconnect loop against a broken pipe.
+pub const DEFAULT_IPC_RECONNECT_INITIAL_DELAY_MS: u64 = 250;
+/// Reconnect backoff ceiling: a down service is retried at most this often,
+/// so the UI remains responsive without spinning on pipe opens.
+pub const DEFAULT_IPC_RECONNECT_MAX_DELAY_MS: u64 = 5_000;
+/// Absolute reconnect-delay bound (one minute) to catch unit mistakes.
+pub const MAX_IPC_RECONNECT_DELAY_MS: u64 = 60_000;
 /// 1 s process polling keeps UI latency under the §17 one-second target
 /// while snapshot cost stays negligible versus ETW event streams.
 pub const DEFAULT_PROCESS_POLL_INTERVAL_MS: u64 = 1_000;
@@ -180,6 +189,8 @@ pub struct AppConfig {
     pub retention_days: u32,
     pub ipc_max_message_bytes: usize,
     pub ipc_rate_limit_per_sec: u32,
+    pub ipc_reconnect_initial_delay_ms: u64,
+    pub ipc_reconnect_max_delay_ms: u64,
     pub process_poll_interval_ms: u64,
     pub network_poll_interval_ms: u64,
     pub file_watch_paths: Vec<String>,
@@ -204,6 +215,8 @@ impl Default for AppConfig {
             retention_days: DEFAULT_RETENTION_DAYS,
             ipc_max_message_bytes: DEFAULT_IPC_MAX_MESSAGE_BYTES,
             ipc_rate_limit_per_sec: DEFAULT_IPC_RATE_LIMIT_PER_SEC,
+            ipc_reconnect_initial_delay_ms: DEFAULT_IPC_RECONNECT_INITIAL_DELAY_MS,
+            ipc_reconnect_max_delay_ms: DEFAULT_IPC_RECONNECT_MAX_DELAY_MS,
             process_poll_interval_ms: DEFAULT_PROCESS_POLL_INTERVAL_MS,
             network_poll_interval_ms: DEFAULT_NETWORK_POLL_INTERVAL_MS,
             file_watch_paths: Vec::new(),
@@ -282,6 +295,16 @@ impl AppConfig {
                 }
                 "IPC_RATE_LIMIT_PER_SEC" => {
                     self.ipc_rate_limit_per_sec = value
+                        .parse()
+                        .map_err(|_| err("expected unsigned integer"))?
+                }
+                "IPC_RECONNECT_INITIAL_DELAY_MS" => {
+                    self.ipc_reconnect_initial_delay_ms = value
+                        .parse()
+                        .map_err(|_| err("expected unsigned integer"))?
+                }
+                "IPC_RECONNECT_MAX_DELAY_MS" => {
+                    self.ipc_reconnect_max_delay_ms = value
                         .parse()
                         .map_err(|_| err("expected unsigned integer"))?
                 }
@@ -369,6 +392,14 @@ impl AppConfig {
         }
         if self.ipc_rate_limit_per_sec == 0 {
             return Err(invalid("ipc_rate_limit_per_sec must be at least 1"));
+        }
+        if self.ipc_reconnect_initial_delay_ms == 0
+            || self.ipc_reconnect_max_delay_ms < self.ipc_reconnect_initial_delay_ms
+            || self.ipc_reconnect_max_delay_ms > MAX_IPC_RECONNECT_DELAY_MS
+        {
+            return Err(invalid(
+                "ipc reconnect delays must satisfy 0 < initial <= max <= 60000 ms",
+            ));
         }
         if self.process_poll_interval_ms < MIN_POLL_INTERVAL_MS
             || self.network_poll_interval_ms < MIN_POLL_INTERVAL_MS

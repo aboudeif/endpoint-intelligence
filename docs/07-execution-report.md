@@ -90,3 +90,39 @@ service binary in console mode and completes handshake + status
 query over the named pipe — the path that had never been exercised
 end to end. Republished as prerelease **v0.1.0-alpha.2**; alpha and
 alpha.1 superseded.
+
+
+## Alpha.3 fix — broken-pipe reconnect burst (2026-12-14)
+
+Abdullah's alpha.2 service console screenshot showed authentication
+succeeding (`actor=MACHINE\Abdallah role="admin"`), followed by
+repeated `IPC frame error; closing connection error=io error: The
+pipe has been ended. (os error -2147024787)` warnings in a burst.
+Diagnosis: framing and pipe mode were consistent (byte pipe, u32
+big-endian length-prefixed protobuf on both ends), but the connection
+lifecycle was not. The desktop opened a fresh pipe, handshook, ran one
+query, and closed for every command; one UI refresh fans out to status
+plus eleven parallel queries, and the 3-second interval could start
+another refresh while the previous was still queued behind collection
+work. On Windows, a server ReadFile after a normal client close fails
+with ERROR_BROKEN_PIPE (109) rather than returning EOF, and the server
+converted the HRESULT 0x8007006D directly to a raw OS error, producing
+-2147024787. Process image SHA-256/Authenticode identity was also
+recomputed for every process on every one-second poll while holding
+the runtime lock, starving IPC queries and feeding the burst.
+
+Fix: the shipped desktop client is now a shared ei-ipc-server
+`PipeClient` holding one persistent, mutex-serialized connection,
+handshaking once and applying config-centralized exponential reconnect
+backoff (`ipc_reconnect_initial_delay_ms` /
+`ipc_reconnect_max_delay_ms`) without automatically retrying requests.
+The UI keeps at most one refresh in flight and backs off automatic
+refresh after a failed status query (manual refresh bypasses backoff).
+The server treats ERROR_BROKEN_PIPE / ERROR_PIPE_NOT_CONNECTED at a
+frame boundary as clean EOF and reports real Win32 codes. Image
+hash/signer identity is cached by path, length, and modification time.
+The windows-CI pipe smoke test now uses the exact desktop PipeClient
+and settings for status plus two full refresh query cycles and
+process_details, asserting real payloads, exactly one authentication,
+and no frame-error/broken-pipe log lines. Republished as prerelease
+**v0.1.0-alpha.3**; alpha, alpha.1, and alpha.2 superseded.

@@ -3,7 +3,11 @@
 //! the API's own length out-parameter before being read.
 
 use super::*;
+use std::collections::HashMap;
 use std::ffi::c_void;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 use windows::Win32::Security::Cryptography::{
@@ -269,6 +273,47 @@ fn signer_from_msg(store: HCERTSTORE, msg: *mut c_void) -> Option<String> {
     Some(wide_to_string(&name))
 }
 
+type ImageIdentity = (Option<String>, Option<String>);
+type ImageIdentityCache = HashMap<(PathBuf, u64, Option<SystemTime>), ImageIdentity>;
+
+fn image_identity_cache() -> &'static Mutex<ImageIdentityCache> {
+    static CACHE: OnceLock<Mutex<ImageIdentityCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// SHA-256 + Authenticode signer for an executable image, cached by path,
+/// length and modification time. A changed file misses the cache; an
+/// unchanged image is hashed once per service lifetime instead of once
+/// per process per one-second poll.
+fn image_identity(path: &Path) -> ImageIdentity {
+    let metadata = std::fs::metadata(path).ok();
+    let key = metadata
+        .as_ref()
+        .map(|meta| (path.to_path_buf(), meta.len(), meta.modified().ok()));
+    if let Some(key) = &key {
+        if let Ok(cache) = image_identity_cache().lock() {
+            if let Some(identity) = cache.get(key) {
+                return identity.clone();
+            }
+        }
+    }
+    let identity = (
+        sha256_file_bounded(path, MAX_IMAGE_HASH_BYTES)
+            .ok()
+            .flatten(),
+        signer_of_file(path),
+    );
+    if let Some(key) = key {
+        if let Ok(mut cache) = image_identity_cache().lock() {
+            if cache.len() >= MAX_IMAGE_IDENTITY_CACHE_ENTRIES && !cache.contains_key(&key) {
+                cache.clear();
+            }
+            cache.insert(key, identity.clone());
+        }
+    }
+    identity
+}
+
 fn enrich(snap: &mut ProcessSnapshot) {
     let mut session = 0u32;
     // SAFETY: session is a valid out-pointer.
@@ -313,9 +358,9 @@ fn enrich(snap: &mut ProcessSnapshot) {
     snap.integrity = process_integrity(handle.0);
     snap.architecture = process_architecture(handle.0);
     if let Some(path) = snap.path.clone() {
-        let p = Path::new(&path);
-        snap.image_hash = sha256_file_bounded(p, MAX_IMAGE_HASH_BYTES).ok().flatten();
-        snap.signer = signer_of_file(p);
+        let (image_hash, signer) = image_identity(Path::new(&path));
+        snap.image_hash = image_hash;
+        snap.signer = signer;
     }
 }
 

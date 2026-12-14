@@ -52,68 +52,49 @@ fn load_config() -> Result<ei_configuration::AppConfig, Value> {
 
 #[cfg(windows)]
 mod pipe_client {
-    //! Windows named-pipe client. A fresh connection per command keeps the
-    //! shell stateless; the UI poll rate is far below the service rate limit.
+    //! Windows named-pipe client. One persistent, mutex-serialized
+    //! connection is shared by every Tauri command. Alpha.2 opened a fresh
+    //! connection for each of the UI's parallel refresh queries; each
+    //! one-query client then closed immediately, which Windows reports to
+    //! the server as ERROR_BROKEN_PIPE, and overlapping refreshes produced
+    //! reconnect/auth bursts. The shared ei-ipc-server PipeClient handshakes
+    //! once, serializes requests, and applies config-centralized reconnect
+    //! backoff after transport failures without retrying a request.
     use super::{next_request_id, unavailable, AI_ASK_KIND, CLIENT_NAME};
     use ei_ipc_server::{
-        decode_payload, message_kinds, read_frame, write_message, ControlRequest, ControlResponse,
-        HandshakeRequest, HandshakeResponse, QueryRequest, QueryResponse, PROTOCOL_VERSION,
+        message_kinds, ControlRequest, ControlResponse, PipeClient, PipeClientSettings,
+        QueryRequest, QueryResponse,
     };
     use serde_json::{json, Value};
-    use std::fs::OpenOptions;
-    use std::io::{Read, Write};
-    use std::os::windows::fs::OpenOptionsExt;
+    use std::sync::Mutex;
+    use std::time::Duration;
 
-    /// CreateFile flags for named-pipe clients: SECURITY_SQOS_PRESENT |
-    /// SECURITY_IMPERSONATION, so the service may impersonate this client
-    /// to map its token to a role (plan §13.4). Without these the server
-    /// only gets an anonymous token.
-    const PIPE_CLIENT_SQOS_FLAGS: u32 = 0x0010_0000 | 0x0002_0000;
+    static PIPE_CLIENT: Mutex<Option<PipeClient>> = Mutex::new(None);
 
-    /// Opens the pipe and performs the protocol handshake.
-    fn connect(config: &ei_configuration::AppConfig) -> Result<impl Read + Write, Value> {
-        let mut pipe = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .custom_flags(PIPE_CLIENT_SQOS_FLAGS)
-            .open(&config.pipe_name)
-            .map_err(|err| {
-                unavailable(format!(
-                    "cannot open service pipe {}: {err}",
-                    config.pipe_name
-                ))
-            })?;
-
-        let handshake = HandshakeRequest {
+    fn settings(config: &ei_configuration::AppConfig) -> PipeClientSettings {
+        PipeClientSettings {
+            pipe_name: config.pipe_name.clone(),
             client_name: CLIENT_NAME.to_string(),
-            protocol_version: PROTOCOL_VERSION,
-        };
-        write_message(
-            &mut pipe,
-            message_kinds::HANDSHAKE_REQUEST,
-            &handshake,
-            config.ipc_max_message_bytes,
-        )
-        .map_err(|err| unavailable(format!("handshake write failed: {err}")))?;
+            max_frame_bytes: config.ipc_max_message_bytes,
+            reconnect_initial_delay: Duration::from_millis(config.ipc_reconnect_initial_delay_ms),
+            reconnect_max_delay: Duration::from_millis(config.ipc_reconnect_max_delay_ms),
+        }
+    }
 
-        let envelope = read_frame(&mut pipe, config.ipc_max_message_bytes)
-            .map_err(|err| unavailable(format!("handshake read failed: {err}")))?
-            .ok_or_else(|| unavailable("service closed the pipe during handshake"))?;
-        if envelope.kind != message_kinds::HANDSHAKE_RESPONSE {
-            return Err(unavailable(format!(
-                "unexpected handshake response kind: {}",
-                envelope.kind
-            )));
+    fn with_client<T>(
+        config: &ei_configuration::AppConfig,
+        operation: impl FnOnce(&mut PipeClient) -> T,
+    ) -> T {
+        let mut guard = PIPE_CLIENT.lock().unwrap_or_else(|p| p.into_inner());
+        let desired = settings(config);
+        if guard
+            .as_ref()
+            .map(|client| client.settings() != &desired)
+            .unwrap_or(true)
+        {
+            *guard = Some(PipeClient::new(desired));
         }
-        let response: HandshakeResponse = decode_payload(&envelope)
-            .map_err(|err| unavailable(format!("handshake decode failed: {err}")))?;
-        if !response.accepted {
-            return Err(unavailable(format!(
-                "service rejected handshake: {}",
-                response.message
-            )));
-        }
-        Ok(pipe)
+        operation(guard.as_mut().expect("pipe client initialized"))
     }
 
     pub fn query(config: &ei_configuration::AppConfig, kind: &str, params: &Value) -> Value {
@@ -133,10 +114,6 @@ mod pipe_client {
             });
         }
 
-        let mut pipe = match connect(config) {
-            Ok(pipe) => pipe,
-            Err(value) => return value,
-        };
         let request = QueryRequest {
             request_id: next_request_id(),
             kind: kind.to_string(),
@@ -155,25 +132,15 @@ mod pipe_client {
                 .unwrap_or_default()
                 .to_string(),
         };
-        if let Err(err) = write_message(
-            &mut pipe,
-            message_kinds::QUERY_REQUEST,
-            &request,
-            config.ipc_max_message_bytes,
-        ) {
-            return unavailable(format!("query write failed: {err}"));
-        }
-        let envelope = match read_frame(&mut pipe, config.ipc_max_message_bytes) {
-            Ok(Some(envelope)) => envelope,
-            Ok(None) => return unavailable("service closed the pipe before answering"),
-            Err(err) => return unavailable(format!("query read failed: {err}")),
-        };
-        if envelope.kind != message_kinds::QUERY_RESPONSE {
-            return unavailable(format!("unexpected response kind: {}", envelope.kind));
-        }
-        let response: QueryResponse = match decode_payload(&envelope) {
+        let response: QueryResponse = match with_client(config, |client| {
+            client.request(
+                message_kinds::QUERY_REQUEST,
+                &request,
+                message_kinds::QUERY_RESPONSE,
+            )
+        }) {
             Ok(response) => response,
-            Err(err) => return unavailable(format!("query decode failed: {err}")),
+            Err(err) => return unavailable(format!("query failed: {err}")),
         };
         if !response.ok {
             return json!({
@@ -194,10 +161,6 @@ mod pipe_client {
         params: &Value,
         approval: bool,
     ) -> Value {
-        let mut pipe = match connect(config) {
-            Ok(pipe) => pipe,
-            Err(value) => return value,
-        };
         let request = ControlRequest {
             request_id: next_request_id(),
             action: action.to_string(),
@@ -211,25 +174,15 @@ mod pipe_client {
                 String::new()
             },
         };
-        if let Err(err) = write_message(
-            &mut pipe,
-            message_kinds::CONTROL_REQUEST,
-            &request,
-            config.ipc_max_message_bytes,
-        ) {
-            return unavailable(format!("control write failed: {err}"));
-        }
-        let envelope = match read_frame(&mut pipe, config.ipc_max_message_bytes) {
-            Ok(Some(envelope)) => envelope,
-            Ok(None) => return unavailable("service closed the pipe before answering"),
-            Err(err) => return unavailable(format!("control read failed: {err}")),
-        };
-        if envelope.kind != message_kinds::CONTROL_RESPONSE {
-            return unavailable(format!("unexpected response kind: {}", envelope.kind));
-        }
-        let response: ControlResponse = match decode_payload(&envelope) {
+        let response: ControlResponse = match with_client(config, |client| {
+            client.request(
+                message_kinds::CONTROL_REQUEST,
+                &request,
+                message_kinds::CONTROL_RESPONSE,
+            )
+        }) {
             Ok(response) => response,
-            Err(err) => return unavailable(format!("control decode failed: {err}")),
+            Err(err) => return unavailable(format!("control failed: {err}")),
         };
         if !response.ok {
             return json!({

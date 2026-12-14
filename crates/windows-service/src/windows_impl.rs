@@ -8,7 +8,10 @@ use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::sync::atomic::Ordering;
 use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL};
+use windows::Win32::Foundation::{
+    CloseHandle, LocalFree, ERROR_BROKEN_PIPE, ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED,
+    HANDLE, HLOCAL,
+};
 use windows::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
@@ -70,6 +73,14 @@ impl Drop for PipeHandle {
     }
 }
 
+/// Converts a windows-rs HRESULT back to the Win32 error code it wraps
+/// (0x8007006D -> 109 ERROR_BROKEN_PIPE). Passing the HRESULT itself to
+/// `io::Error::from_raw_os_error` produced the meaningless negative
+/// "os error -2147024787" in alpha.2 service logs.
+fn win32_io_error(e: windows::core::Error) -> std::io::Error {
+    std::io::Error::from_raw_os_error((e.code().0 & 0xffff) as i32)
+}
+
 impl Read for PipeHandle {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let mut read = 0u32;
@@ -77,7 +88,20 @@ impl Read for PipeHandle {
         let result = unsafe { ReadFile(self.0, Some(buf), Some(&mut read), None) };
         match result {
             Ok(()) => Ok(read as usize),
-            Err(e) => Err(std::io::Error::from_raw_os_error(e.code().0)),
+            // A named-pipe client that closes between frames makes the
+            // server's next ReadFile fail with ERROR_BROKEN_PIPE (or
+            // ERROR_PIPE_NOT_CONNECTED if it closed before connecting
+            // fully), not return 0. That is a clean disconnect at a frame
+            // boundary, so report EOF; read_frame still errors if this
+            // happens mid-frame. Alpha.2 logged every normal one-query
+            // desktop connection as an "IPC frame error" WARN.
+            Err(e)
+                if e.code() == ERROR_BROKEN_PIPE.to_hresult()
+                    || e.code() == ERROR_PIPE_NOT_CONNECTED.to_hresult() =>
+            {
+                Ok(0)
+            }
+            Err(e) => Err(win32_io_error(e)),
         }
     }
 }
@@ -89,7 +113,7 @@ impl Write for PipeHandle {
         let result = unsafe { WriteFile(self.0, Some(buf), Some(&mut written), None) };
         match result {
             Ok(()) => Ok(written as usize),
-            Err(e) => Err(std::io::Error::from_raw_os_error(e.code().0)),
+            Err(e) => Err(win32_io_error(e)),
         }
     }
     fn flush(&mut self) -> std::io::Result<()> {

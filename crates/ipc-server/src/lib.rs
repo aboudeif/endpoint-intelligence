@@ -320,6 +320,299 @@ fn read_up_to<R: Read>(reader: &mut R, buf: &mut [u8]) -> io::Result<usize> {
     Ok(filled)
 }
 
+// ---------------------------------------------------------------------------
+// Desktop pipe client.
+// ---------------------------------------------------------------------------
+
+/// Exponential reconnect backoff for the desktop IPC client.
+///
+/// Alpha.2 opened a fresh pipe for every UI query. A normal one-query
+/// connection therefore ended immediately after authentication/query, and
+/// Windows reported that client close to the server as ERROR_BROKEN_PIPE;
+/// overlapping UI refreshes turned that into a reconnect/log burst. The
+/// client now owns one persistent connection, serializes requests on it,
+/// and after any transport failure refuses to reopen until this backoff
+/// expires. It never retries a request automatically: a control action
+/// whose response was lost must not be submitted twice.
+#[derive(Debug, Clone)]
+pub struct ReconnectBackoff {
+    initial_delay: std::time::Duration,
+    max_delay: std::time::Duration,
+    next_delay: std::time::Duration,
+    retry_after: Option<std::time::Instant>,
+}
+
+impl ReconnectBackoff {
+    pub fn new(initial_delay: std::time::Duration, max_delay: std::time::Duration) -> Self {
+        let initial_delay = initial_delay.max(std::time::Duration::from_millis(1));
+        let max_delay = max_delay.max(initial_delay);
+        Self {
+            initial_delay,
+            max_delay,
+            next_delay: initial_delay,
+            retry_after: None,
+        }
+    }
+
+    pub fn remaining(&self, now: std::time::Instant) -> Option<std::time::Duration> {
+        self.retry_after
+            .and_then(|retry_after| retry_after.checked_duration_since(now))
+            .filter(|remaining| !remaining.is_zero())
+    }
+
+    pub fn record_failure(&mut self, now: std::time::Instant) -> std::time::Duration {
+        let delay = self.next_delay;
+        self.retry_after = Some(now + delay);
+        self.next_delay = self
+            .next_delay
+            .checked_mul(2)
+            .unwrap_or(self.max_delay)
+            .min(self.max_delay);
+        delay
+    }
+
+    pub fn record_success(&mut self) {
+        self.next_delay = self.initial_delay;
+        self.retry_after = None;
+    }
+}
+
+/// Settings for [`PipeClient`]. Values come from ei-configuration in the
+/// desktop shell; this crate stays transport-focused and config-agnostic.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PipeClientSettings {
+    pub pipe_name: String,
+    pub client_name: String,
+    pub max_frame_bytes: usize,
+    pub reconnect_initial_delay: std::time::Duration,
+    pub reconnect_max_delay: std::time::Duration,
+}
+
+/// CreateFile flags for named-pipe clients: SECURITY_SQOS_PRESENT |
+/// SECURITY_IMPERSONATION, so the service may impersonate this client to
+/// map its token to a role (plan §13.4). Without these the server only
+/// gets an anonymous token.
+pub const PIPE_CLIENT_SQOS_FLAGS: u32 = 0x0010_0000 | 0x0002_0000;
+
+/// Persistent, serialized named-pipe client used by the desktop shell and
+/// by the Windows pipe smoke test, so CI exercises the exact client code
+/// and connection lifecycle shipped in the desktop binary.
+pub struct PipeClient {
+    settings: PipeClientSettings,
+    backoff: ReconnectBackoff,
+    #[cfg(windows)]
+    pipe: Option<std::fs::File>,
+}
+
+impl PipeClient {
+    pub fn new(settings: PipeClientSettings) -> Self {
+        let backoff = ReconnectBackoff::new(
+            settings.reconnect_initial_delay,
+            settings.reconnect_max_delay,
+        );
+        Self {
+            settings,
+            backoff,
+            #[cfg(windows)]
+            pipe: None,
+        }
+    }
+
+    pub fn settings(&self) -> &PipeClientSettings {
+        &self.settings
+    }
+
+    pub fn is_connected(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.pipe.is_some()
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
+    pub fn disconnect(&mut self) {
+        #[cfg(windows)]
+        {
+            self.pipe = None;
+        }
+    }
+
+    fn fail<T>(&mut self, error: IpcError) -> Result<T> {
+        self.disconnect();
+        self.backoff.record_failure(std::time::Instant::now());
+        Err(error)
+    }
+
+    #[cfg(windows)]
+    fn ensure_connected(&mut self) -> Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        if self.pipe.is_some() {
+            return Ok(());
+        }
+        if let Some(remaining) = self.backoff.remaining(std::time::Instant::now()) {
+            return Err(IpcError::Io(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                format!(
+                    "service reconnect backoff active for {} ms after IPC failure",
+                    remaining.as_millis()
+                ),
+            )));
+        }
+
+        let opened = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(PIPE_CLIENT_SQOS_FLAGS)
+            .open(&self.settings.pipe_name);
+        let mut pipe = match opened {
+            Ok(pipe) => pipe,
+            Err(err) => {
+                return self.fail(IpcError::Io(io::Error::new(
+                    err.kind(),
+                    format!(
+                        "cannot open service pipe {}: {err}",
+                        self.settings.pipe_name
+                    ),
+                )));
+            }
+        };
+
+        let handshake = HandshakeRequest {
+            client_name: self.settings.client_name.clone(),
+            protocol_version: PROTOCOL_VERSION,
+        };
+        let handshake_result = (|| -> Result<HandshakeResponse> {
+            write_message(
+                &mut pipe,
+                message_kinds::HANDSHAKE_REQUEST,
+                &handshake,
+                self.settings.max_frame_bytes,
+            )
+            .map_err(|err| {
+                IpcError::Io(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    format!("handshake write failed: {err}"),
+                ))
+            })?;
+            let envelope = read_frame(&mut pipe, self.settings.max_frame_bytes)
+                .map_err(|err| {
+                    IpcError::Io(io::Error::new(
+                        io::ErrorKind::BrokenPipe,
+                        format!("handshake read failed: {err}"),
+                    ))
+                })?
+                .ok_or_else(|| {
+                    IpcError::Io(io::Error::new(
+                        io::ErrorKind::BrokenPipe,
+                        "service closed the pipe during handshake",
+                    ))
+                })?;
+            if envelope.kind != message_kinds::HANDSHAKE_RESPONSE {
+                return Err(IpcError::Io(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("unexpected handshake response kind: {}", envelope.kind),
+                )));
+            }
+            decode_payload(&envelope).map_err(|err| {
+                IpcError::Io(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("handshake decode failed: {err}"),
+                ))
+            })
+        })();
+
+        match handshake_result {
+            Ok(response) if response.accepted => {
+                self.pipe = Some(pipe);
+                self.backoff.record_success();
+                Ok(())
+            }
+            Ok(response) => self.fail(IpcError::Io(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("service rejected handshake: {}", response.message),
+            ))),
+            Err(err) => self.fail(err),
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn ensure_connected(&mut self) -> Result<()> {
+        self.fail(IpcError::Io(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "the Endpoint Intelligence service runs on Windows; this build cannot reach its named pipe",
+        )))
+    }
+
+    /// Sends one request and reads its response on the persistent
+    /// connection, connecting and handshaking first when needed. Requests
+    /// are serialized by `&mut self`; callers that share a client across
+    /// threads must hold it behind a mutex, as the desktop shell does.
+    pub fn request<Req, Resp>(
+        &mut self,
+        kind: &str,
+        request: &Req,
+        response_kind: &str,
+    ) -> Result<Resp>
+    where
+        Req: Message,
+        Resp: Message + Default,
+    {
+        self.ensure_connected()?;
+
+        #[cfg(windows)]
+        {
+            let max_frame_bytes = self.settings.max_frame_bytes;
+            let result = (|| -> Result<Resp> {
+                let pipe = self.pipe.as_mut().expect("connected pipe");
+                write_message(pipe, kind, request, max_frame_bytes).map_err(|err| {
+                    IpcError::Io(io::Error::new(
+                        io::ErrorKind::BrokenPipe,
+                        format!("{kind} write failed: {err}"),
+                    ))
+                })?;
+                let envelope = read_frame(pipe, max_frame_bytes)
+                    .map_err(|err| {
+                        IpcError::Io(io::Error::new(
+                            io::ErrorKind::BrokenPipe,
+                            format!("{kind} read failed: {err}"),
+                        ))
+                    })?
+                    .ok_or_else(|| {
+                        IpcError::Io(io::Error::new(
+                            io::ErrorKind::BrokenPipe,
+                            "service closed the pipe before answering",
+                        ))
+                    })?;
+                if envelope.kind != response_kind {
+                    return Err(IpcError::Io(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!("unexpected response kind: {}", envelope.kind),
+                    )));
+                }
+                decode_payload(&envelope).map_err(|err| {
+                    IpcError::Io(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!("{kind} decode failed: {err}"),
+                    ))
+                })
+            })();
+            match result {
+                Ok(response) => Ok(response),
+                Err(err) => self.fail(err),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (kind, request, response_kind);
+            unreachable!("ensure_connected always fails off Windows")
+        }
+    }
+}
+
 /// Validates a handshake against the current protocol version.
 pub fn validate_handshake(request: &HandshakeRequest) -> HandshakeResponse {
     let accepted = request.protocol_version == PROTOCOL_VERSION;
@@ -513,6 +806,42 @@ mod tests {
             read_frame(&mut cursor, DEFAULT_MAX_FRAME_BYTES),
             Err(IpcError::FrameTooLarge { .. })
         ));
+    }
+
+    #[test]
+    fn reconnect_backoff_doubles_caps_and_resets() {
+        let start = std::time::Instant::now();
+        let mut backoff = ReconnectBackoff::new(
+            std::time::Duration::from_millis(250),
+            std::time::Duration::from_millis(1_000),
+        );
+        assert_eq!(backoff.remaining(start), None);
+        assert_eq!(
+            backoff.record_failure(start),
+            std::time::Duration::from_millis(250)
+        );
+        assert_eq!(
+            backoff.remaining(start),
+            Some(std::time::Duration::from_millis(250))
+        );
+        assert_eq!(
+            backoff.record_failure(start),
+            std::time::Duration::from_millis(500)
+        );
+        assert_eq!(
+            backoff.record_failure(start),
+            std::time::Duration::from_millis(1_000)
+        );
+        assert_eq!(
+            backoff.record_failure(start),
+            std::time::Duration::from_millis(1_000)
+        );
+        backoff.record_success();
+        assert_eq!(backoff.remaining(start), None);
+        assert_eq!(
+            backoff.record_failure(start),
+            std::time::Duration::from_millis(250)
+        );
     }
 
     #[test]

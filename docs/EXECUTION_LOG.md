@@ -88,3 +88,21 @@ this file is the history behind it.
   Reader fallback on auth failure; desktop SQOS impersonation flags;
   windows-CI pipe smoke test (console service + handshake + query).
 - **Open:** Abdullah re-download alpha.2 + real-Windows verification.
+
+
+## 2026-12-14 — Alpha.3 fix (broken-pipe reconnect burst)
+
+- **Incident:** alpha.2 service console authenticated the desktop as
+  admin, then logged repeated `IPC frame error … The pipe has been
+  ended (os error -2147024787)` warnings in a burst.
+- **Cause:** fresh one-query pipe per desktop command + parallel,
+  overlapping UI refreshes; Windows reports normal client close to the
+  server as ERROR_BROKEN_PIPE, and the server misreported the HRESULT
+  as a raw OS error. Per-poll executable hash/signer recomputation
+  under the runtime lock starved queries.
+- **Fix:** persistent serialized desktop PipeClient with
+  config-centralized reconnect backoff; single-flight UI refresh with
+  failure backoff; clean disconnect handling and Win32 error codes;
+  cached image identity; smoke test uses shipped client for two full
+  refresh cycles and asserts one auth/no frame errors.
+- **Open:** Abdullah re-download alpha.3 + real-Windows verification.

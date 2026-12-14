@@ -36,6 +36,11 @@ pub const EVENT_PROCESS_EXITED: &str = "process.exited";
 pub const MAX_IMAGE_HASH_BYTES: u64 = 256 * 1024 * 1024;
 /// Read chunk for streaming hashes (bounds memory regardless of image size).
 pub const HASH_CHUNK_BYTES: usize = 64 * 1024;
+/// Bound for the Windows image hash/signer cache. Hashing and Authenticode
+/// lookup are per-file identity work, not per-poll work: alpha.2 repeated
+/// them for every process every second while holding the runtime lock,
+/// starving IPC queries and feeding the desktop reconnect burst.
+pub const MAX_IMAGE_IDENTITY_CACHE_ENTRIES: usize = 4_096;
 
 /// One observed process at one instant. Raw counters (`cpu_time_ms`,
 /// `io_*_bytes`) are kept so the collector can derive rates between polls;

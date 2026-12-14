@@ -1,23 +1,47 @@
 //! End-to-end named-pipe smoke test (Windows only): starts the real
-//! service binary in console mode, connects exactly like the desktop
-//! shell does (fresh OpenOptions pipe client), completes the handshake,
-//! and runs a query. This path shipped broken twice (alpha localhost,
-//! alpha.1 ERROR_PIPE_NOT_CONNECTED 233 on handshake read) because it
-//! was never exercised end to end; CI on windows-latest now covers it.
+//! service binary in console mode and drives it through the exact
+//! ei-ipc-server PipeClient the desktop shell ships — same SQOS pipe
+//! flags, same handshake, one persistent mutex-serialized connection,
+//! and the same sequential query fan-out the UI refresh performs.
+//!
+//! This path shipped broken three times because it was not exercised
+//! end to end: alpha loaded the Vite devUrl, alpha.1 impersonated
+//! before reading pipe data (client os error 233), and alpha.2 opened
+//! a fresh one-query connection per UI query, so every normal client
+//! close surfaced server-side as ERROR_BROKEN_PIPE and overlapping
+//! refreshes became an authenticate/broken-pipe burst. The log
+//! assertions below (exactly one authentication, no frame errors)
+//! fail on that alpha.2 lifecycle.
 #![cfg(windows)]
 
-use ei_ipc_server::{
-    decode_payload, message_kinds, query_kinds, read_frame, write_message, HandshakeRequest,
-    HandshakeResponse, QueryRequest, QueryResponse, PROTOCOL_VERSION,
+use ei_configuration::{
+    DEFAULT_IPC_MAX_MESSAGE_BYTES, DEFAULT_IPC_RECONNECT_INITIAL_DELAY_MS,
+    DEFAULT_IPC_RECONNECT_MAX_DELAY_MS,
 };
-use std::fs::OpenOptions;
-use std::io::{Read, Write};
-use std::os::windows::fs::OpenOptionsExt;
+use ei_ipc_server::{
+    message_kinds, query_kinds, PipeClient, PipeClientSettings, QueryRequest, QueryResponse,
+};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
+const STARTUP_RETRY_INTERVAL: Duration = Duration::from_millis(250);
+/// Matches the desktop shell's handshake client name.
+const DESKTOP_CLIENT_NAME: &str = "endpoint-intelligence-desktop";
+/// Query kinds one UI refresh issues after the status gate, in order.
+const REFRESH_QUERY_KINDS: &[&str] = &[
+    query_kinds::TOPOLOGY,
+    query_kinds::TIMELINE,
+    query_kinds::CONNECTIONS,
+    query_kinds::FILES,
+    query_kinds::REGISTRY,
+    query_kinds::SERVICES,
+    query_kinds::RESOURCES,
+    query_kinds::DETECTIONS,
+    query_kinds::INVESTIGATIONS,
+    query_kinds::AI_STATUS,
+    query_kinds::POLICIES,
+];
 
 struct ServiceGuard(Child);
 impl Drop for ServiceGuard {
@@ -27,20 +51,45 @@ impl Drop for ServiceGuard {
     }
 }
 
-/// Same SQOS flags the desktop shell uses (SECURITY_SQOS_PRESENT |
-/// SECURITY_IMPERSONATION) so server impersonation is exercised.
-const PIPE_CLIENT_SQOS_FLAGS: u32 = 0x0010_0000 | 0x0002_0000;
+fn query(client: &mut PipeClient, request_id: &str, kind: &str) -> QueryResponse {
+    query_with_instance(client, request_id, kind, "")
+}
 
-fn connect(pipe_name: &str) -> std::io::Result<impl Read + Write> {
-    OpenOptions::new()
-        .read(true)
-        .write(true)
-        .custom_flags(PIPE_CLIENT_SQOS_FLAGS)
-        .open(pipe_name)
+fn query_with_instance(
+    client: &mut PipeClient,
+    request_id: &str,
+    kind: &str,
+    process_instance_id: &str,
+) -> QueryResponse {
+    let response: QueryResponse = client
+        .request(
+            message_kinds::QUERY_REQUEST,
+            &QueryRequest {
+                request_id: request_id.to_string(),
+                kind: kind.to_string(),
+                process_instance_id: process_instance_id.to_string(),
+                since_ms: 0,
+                until_ms: 0,
+                limit: 0,
+                search: String::new(),
+            },
+            message_kinds::QUERY_RESPONSE,
+        )
+        .unwrap_or_else(|err| panic!("{kind} query over persistent pipe failed: {err}"));
+    assert_eq!(response.request_id, request_id, "{kind} request id echo");
+    assert!(response.ok, "{kind} query failed: {}", response.error);
+    let payload: serde_json::Value = serde_json::from_str(&response.payload_json)
+        .unwrap_or_else(|err| panic!("{kind} payload is not JSON: {err}"));
+    assert!(payload.is_object(), "{kind} payload must be a JSON object");
+    response
+}
+
+fn payload(response: &QueryResponse) -> serde_json::Value {
+    serde_json::from_str(&response.payload_json).expect("query payload JSON")
 }
 
 #[test]
-fn console_service_handshake_and_query_over_named_pipe() {
+fn console_service_desktop_client_refresh_over_persistent_pipe() {
     let unique = format!(
         "ei-smoke-{}-{}",
         std::process::id(),
@@ -52,6 +101,9 @@ fn console_service_handshake_and_query_over_named_pipe() {
     let pipe_name = format!(r"\\.\pipe\{unique}");
     let data_dir = std::env::temp_dir().join(&unique);
     std::fs::create_dir_all(&data_dir).expect("create temp data dir");
+    let log_path = data_dir.join("service.log");
+    let log_file = std::fs::File::create(&log_path).expect("create service log");
+    let log_file_err = log_file.try_clone().expect("clone service log handle");
 
     let child = Command::new(env!("CARGO_BIN_EXE_endpoint-intelligence-service"))
         .arg("console")
@@ -61,74 +113,123 @@ fn console_service_handshake_and_query_over_named_pipe() {
             "EI_DATABASE_PATH",
             data_dir.join("endpoint-intelligence.db"),
         )
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stdout(Stdio::from(log_file))
+        .stderr(Stdio::from(log_file_err))
         .spawn()
         .expect("spawn service console");
     let mut service = ServiceGuard(child);
 
-    // Wait for the pipe to accept a connection (service startup includes
-    // runtime/collector initialization before the accept loop).
+    // The exact client the desktop shell constructs from AppConfig
+    // defaults (pipe name overridden for test isolation).
+    let mut client = PipeClient::new(PipeClientSettings {
+        pipe_name: pipe_name.clone(),
+        client_name: DESKTOP_CLIENT_NAME.to_string(),
+        max_frame_bytes: DEFAULT_IPC_MAX_MESSAGE_BYTES,
+        reconnect_initial_delay: Duration::from_millis(DEFAULT_IPC_RECONNECT_INITIAL_DELAY_MS),
+        reconnect_max_delay: Duration::from_millis(DEFAULT_IPC_RECONNECT_MAX_DELAY_MS),
+    });
+
+    // Wait for service startup (runtime/collector initialization precedes
+    // the accept loop), then keep using the same client/connection. The
+    // client's own reconnect backoff spaces failed attempts.
     let deadline = Instant::now() + STARTUP_TIMEOUT;
-    let mut pipe = loop {
-        match connect(&pipe_name) {
-            Ok(pipe) => break pipe,
+    let status = loop {
+        match client.request::<QueryRequest, QueryResponse>(
+            message_kinds::QUERY_REQUEST,
+            &QueryRequest {
+                request_id: "smoke-status".to_string(),
+                kind: query_kinds::STATUS.to_string(),
+                process_instance_id: String::new(),
+                since_ms: 0,
+                until_ms: 0,
+                limit: 0,
+                search: String::new(),
+            },
+            message_kinds::QUERY_RESPONSE,
+        ) {
+            Ok(response) => break response,
             Err(err) => {
                 if let Some(status) = service.0.try_wait().expect("poll service") {
-                    panic!("service exited during startup with {status}; last pipe error: {err}");
+                    panic!("service exited during startup with {status}; last IPC error: {err}");
                 }
                 assert!(
                     Instant::now() < deadline,
-                    "pipe {pipe_name} never became connectable: {err}"
+                    "service pipe {pipe_name} never answered status: {err}"
                 );
-                std::thread::sleep(Duration::from_millis(250));
+                std::thread::sleep(STARTUP_RETRY_INTERVAL);
             }
         }
     };
-
-    // Handshake, exactly like the desktop shell.
-    write_message(
-        &mut pipe,
-        message_kinds::HANDSHAKE_REQUEST,
-        &HandshakeRequest {
-            client_name: "pipe-smoke-test".to_string(),
-            protocol_version: PROTOCOL_VERSION,
-        },
-        MAX_FRAME_BYTES,
-    )
-    .expect("handshake write");
-    let envelope = read_frame(&mut pipe, MAX_FRAME_BYTES)
-        .expect("handshake read (ERROR_PIPE_NOT_CONNECTED regression)")
-        .expect("service closed pipe during handshake");
-    assert_eq!(envelope.kind, message_kinds::HANDSHAKE_RESPONSE);
-    let response: HandshakeResponse = decode_payload(&envelope).expect("handshake decode");
+    assert!(status.ok, "status query failed: {}", status.error);
+    assert!(client.is_connected(), "client must hold its pipe open");
+    let status_payload = payload(&status);
     assert!(
-        response.accepted,
-        "handshake rejected: {}",
-        response.message
+        status_payload.get("host_id").is_some(),
+        "status payload must carry host_id: {status_payload}"
+    );
+    assert!(
+        status_payload.get("collectors").is_some(),
+        "status payload must carry collector health: {status_payload}"
     );
 
-    // One real query over the same connection.
-    write_message(
-        &mut pipe,
-        message_kinds::QUERY_REQUEST,
-        &QueryRequest {
-            request_id: "smoke-1".to_string(),
-            kind: query_kinds::STATUS.to_string(),
-            process_instance_id: String::new(),
-            since_ms: 0,
-            until_ms: 0,
-            limit: 0,
-            search: String::new(),
-        },
-        MAX_FRAME_BYTES,
-    )
-    .expect("query write");
-    let envelope = read_frame(&mut pipe, MAX_FRAME_BYTES)
-        .expect("query read")
-        .expect("service closed pipe before query response");
-    assert_eq!(envelope.kind, message_kinds::QUERY_RESPONSE);
-    let response: QueryResponse = decode_payload(&envelope).expect("query decode");
-    assert_eq!(response.request_id, "smoke-1");
-    assert!(response.ok, "status query failed: {}", response.error);
+    // Two full UI refresh cycles on the one persistent connection.
+    let mut process_instance_id = String::new();
+    for cycle in 0..2 {
+        for kind in REFRESH_QUERY_KINDS {
+            let response = query(&mut client, &format!("smoke-{cycle}-{kind}"), kind);
+            if *kind == query_kinds::TOPOLOGY {
+                let topology = payload(&response);
+                let processes = topology
+                    .get("processes")
+                    .and_then(serde_json::Value::as_array)
+                    .expect("topology payload processes array");
+                assert!(
+                    !processes.is_empty(),
+                    "topology must contain real processes on the CI machine"
+                );
+                process_instance_id = processes[0]
+                    .get("instance_id")
+                    .and_then(serde_json::Value::as_str)
+                    .expect("topology process instance_id")
+                    .to_string();
+            }
+        }
+        assert!(
+            client.is_connected(),
+            "persistent pipe must survive refresh cycle {cycle}"
+        );
+    }
+
+    // The details panel query the UI issues for the selected process.
+    let details = query_with_instance(
+        &mut client,
+        "smoke-process-details",
+        query_kinds::PROCESS_DETAILS,
+        &process_instance_id,
+    );
+    assert!(
+        payload(&details).get("process").is_some(),
+        "process_details payload must carry the process record"
+    );
+
+    // Normal client shutdown must be a clean server-side disconnect, not
+    // an ERROR_BROKEN_PIPE frame-error burst (the alpha.2 log pattern).
+    client.disconnect();
+    std::thread::sleep(STARTUP_RETRY_INTERVAL);
+    drop(service);
+
+    let log = std::fs::read_to_string(&log_path).expect("read service log");
+    assert_eq!(
+        log.matches("IPC client authenticated").count(),
+        1,
+        "persistent desktop client must authenticate exactly once; log:\n{log}"
+    );
+    assert!(
+        !log.contains("IPC frame error"),
+        "normal disconnect must not log frame errors; log:\n{log}"
+    );
+    assert!(
+        !log.contains("pipe has been ended") && !log.contains("-2147024787"),
+        "broken-pipe burst must not recur; log:\n{log}"
+    );
 }

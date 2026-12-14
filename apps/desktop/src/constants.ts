@@ -5,6 +5,12 @@
 
 /** How often the UI re-queries the service while Live. */
 export const POLL_INTERVAL_MS = 3000;
+/** First automatic-refresh delay after a failed service status query. */
+export const REFRESH_FAILURE_INITIAL_BACKOFF_MS = 3000;
+/** Automatic-refresh backoff ceiling while the service is unavailable. */
+export const REFRESH_FAILURE_MAX_BACKOFF_MS = 30000;
+/** Exponential growth factor for automatic-refresh backoff. */
+export const REFRESH_FAILURE_BACKOFF_MULTIPLIER = 2;
 /** Clock tick for the top-bar clock. */
 export const CLOCK_INTERVAL_MS = 1000;
 /** Per-process metric history points kept for sparklines. */

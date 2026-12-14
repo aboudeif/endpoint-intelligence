@@ -31,6 +31,12 @@ import {
 import { formatBytes, formatClock, formatPercent } from './format';
 import { directionFor, translate, type MessageKey } from './i18n';
 import { layoutTopology } from './layout';
+import {
+  canRefresh,
+  initialRefreshBackoff,
+  recordRefreshFailure,
+  recordRefreshSuccess,
+} from './refreshPolicy';
 import { buildPrompt } from './prompt';
 import { LAYOUT } from './theme';
 import type {
@@ -121,6 +127,8 @@ export default function App() {
   });
 
   const historyRef = useRef<Map<string, number[]>>(new Map());
+  const refreshInFlightRef = useRef(false);
+  const refreshBackoffRef = useRef(initialRefreshBackoff());
   const [, setHistoryTick] = useState(0);
 
   const t = useCallback((key: MessageKey) => translate(lang, key), [lang]);
@@ -145,9 +153,16 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = false) => {
+    // At most one refresh in flight: the interval must not queue another
+    // fan-out of pipe queries behind a slow/unavailable service.
+    if (refreshInFlightRef.current) return;
+    if (!canRefresh(refreshBackoffRef.current, Date.now(), force)) return;
+    refreshInFlightRef.current = true;
+    try {
     const statusResult = await api.status();
     if (!statusResult.ok) {
+      refreshBackoffRef.current = recordRefreshFailure(refreshBackoffRef.current, Date.now());
       setUnavailable(statusResult.message);
       setStatus(null);
       setTopology(null);
@@ -163,6 +178,7 @@ export default function App() {
       setPolicies(null);
       return;
     }
+    refreshBackoffRef.current = recordRefreshSuccess();
     setUnavailable(null);
     setStatus(statusResult.data);
 
@@ -206,6 +222,9 @@ export default function App() {
     if (invRes.ok) setInvestigations(invRes.data);
     if (aiRes.ok) setAi(aiRes.data);
     if (polRes.ok) setPolicies(polRes.data);
+    } finally {
+      refreshInFlightRef.current = false;
+    }
   }, []);
 
   useEffect(() => {
@@ -268,7 +287,7 @@ export default function App() {
     async (action: string, params: Record<string, unknown>) => {
       const result = await control(action, params, true);
       setToast(result.ok ? t('actionDone') : `${t('actionFailed')}: ${result.message ?? ''}`);
-      await refresh();
+      await refresh(true);
     },
     [refresh, t],
   );
@@ -384,7 +403,7 @@ export default function App() {
           );
           break;
         case 'refresh':
-          void refresh();
+          void refresh(true);
           break;
         case 'terminate':
           confirmTerminate();
@@ -664,7 +683,7 @@ export default function App() {
         <div className="banner banner-error" role="alert">
           <strong>{t('serviceUnavailable')}.</strong> {t('serviceUnavailableBody')}
           <span className="muted"> ({unavailable})</span>
-          <button type="button" className="btn btn-small" onClick={() => void refresh()}>
+          <button type="button" className="btn btn-small" onClick={() => void refresh(true)}>
             {t('refreshNow')}
           </button>
         </div>
