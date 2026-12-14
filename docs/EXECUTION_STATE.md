@@ -1,6 +1,6 @@
 # Execution State — Endpoint Intelligence
 
-Last updated: 2026-12-14 (graph-first UX Tasks A–L complete on branch; alpha.7 prerelease published from branch, awaiting Abdullah visual approval).
+Last updated: 2026-12-14 (graph-first UX alpha.7 verified by Abdullah on real Windows 11 and merged to `main`, merge `9832636e`).
 
 ## Current state
 
@@ -40,13 +40,15 @@ or be verified there. Verification path is GitHub Actions `windows-latest`
 CI + a real Windows 11 machine. See `KNOWN_ISSUES.md`.
 
 
-## Graph-first redesign (2026-12-14, branch `feature/graph-first-ux`)
+## Graph-first redesign (2026-12-14, merged to `main`)
 
 - Abdullah approved the graph-first UX redesign and continuing work
   on this repo (2026-12-14 11:07 EET, despite the execution-risk
   notice on the fresh clone — noted, continuing per approval).
-  No merge to `main` without his visual approval; alpha.7 prerelease
-  is cut from the branch when verification passes.
+  Abdullah verified alpha.7 on his real Windows 11 machine (Services
+  graph + contextual AI Help screenshot, anonymized, now in README)
+  and approved merging on 2026-12-14 23:11 EET; merge commit
+  `9832636e`, feature branch kept, further edits/fixes to follow.
 - Visual contract: `UX_DESIGN_SPEC.md` + `GRAPH_NAVIGATION_MODEL.md`
   + `GRAPH_ENTITY_VISUAL_MAPPING.md`; dashboard mockups superseded.
 - Tasks A–L complete on the branch: UX docs, typed graph contracts,
@@ -60,10 +62,9 @@ CI + a real Windows 11 machine. See `KNOWN_ISSUES.md`.
   34/34, cargo touched crates 52, branch CI 49373190720 SUCCESS, §6
   PASS). Commits `d5892ae` (A–C), `2cd8b85`/`ee49ad2` (D–K),
   `64ef71d` (L + alpha.7 packaging).
-- **Alpha.7 download ready (branch build):** prerelease
+- **Alpha.7 download ready:** prerelease
   **v0.1.0-alpha.7** tagged at `64ef71d`, zip 7,151,750 bytes SHA-256
   `b825eb1ce25676d7abaf5af3e403f3c97ff0781912a5af57aa29d9f92f2981e1`
-  (re-download verified). Alpha.6 remains the `main` build, superseded
-  only for UX testing. Awaiting Abdullah's real-Windows graph retest
-  (console mode, no install, per README-RUN) and visual approval
-  before any merge to `main`.
+  (re-download verified). `main` is now graph-first (alpha.7 content);
+  no new release was cut for the merge. Next: Abdullah's follow-up
+  edits/fixes; remaining real-Windows human checklist items.

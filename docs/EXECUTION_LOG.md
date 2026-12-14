@@ -202,4 +202,16 @@ this file is the history behind it.
   embedded it in README's graph-first section with an honest caption;
   README status now states alpha.7 is on `feature/graph-first-ux` awaiting
   explicit merge approval (`main` still alpha.6). No merge performed.
-- Open: Abdullah's explicit merge approval for `feature/graph-first-ux`.
+- Superseded same day by merge approval below.
+
+## 2026-12-14 — Graph-first merged to main
+
+- Abdullah approved the merge (2026-12-14 23:11 EET: merge now; further
+  edits/fixes later). Merge commit `9832636e` (`feature/graph-first-ux`
+  `b1e892bb` incl. screenshot README commit, branch CI 49393704074
+  SUCCESS, into `main` `4a918481`). History preserved; feature branch
+  kept (not deleted).
+- `main` is now the graph-first UI; alpha.7 prerelease already published
+  from branch content — no new release cut for the merge.
+- Open: Abdullah's follow-up edits/fixes round; real-Windows human
+  checklist items beyond the verified graph/AI-Help screenshot.

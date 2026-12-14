@@ -23,17 +23,16 @@ License: **Apache-2.0**.
 > The earlier dashboard mockups in `docs/mockups/` are superseded
 > (historical references only).
 
-## Status: graph-first UX (alpha.7) on `feature/graph-first-ux` — awaiting merge approval
+## Status: graph-first UX (alpha.7) merged to `main`
 
 The full workstream set A–O from the pinned plan is implemented in code:
 Rust Windows Service + agent runtime, ETW/IP Helper/WFP/packet/Sysmon/file/
 registry/system collectors, SQLite event store, DuckDB analytics + Parquet
 export, detection + investigation engines, AI orchestrator with prompt
 generator, WFP control engine with approval workflow, and the Tauri desktop
-app in Arabic and English. The graph-first UX redesign (alpha.7) lives on
-the `feature/graph-first-ux` branch and is awaiting Abdullah's explicit
-approval before merging to `main` (which still carries the alpha.6 build);
-Abdullah verified alpha.7 on his real Windows 11 machine on 2026-12-14.
+app in Arabic and English. The graph-first UX redesign (alpha.7) was
+verified by Abdullah on his real Windows 11 machine on 2026-12-14 and
+merged to `main` the same day; further edits and fixes will follow.
 
 Honest verification state: pure logic is unit-tested, the frontend is
 typechecked/tested/built, and Windows-target code is compile-checked.

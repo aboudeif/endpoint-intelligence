@@ -328,3 +328,16 @@ mode, no install, unsigned SmartScreen note). Alpha.6 remains the
   no install): graph navigation retest per README-RUN, screenshots;
   merge to `main` only after his approval. Real-Windows telemetry
   behaviour (§16.5) remains his check — Linux/CI is not proof.
+
+### Alpha.7 verification, screenshot, and merge (2026-12-14)
+
+Abdullah ran alpha.7 on his real Windows 11 machine: the graph-first UI
+works with real data (Services neighborhood + contextual AI Help). He
+provided an anonymized/blurred screenshot, added to the repo as
+`docs/images/graph-first-services.jpg` and embedded in README with an
+honest caption (commit `b1e892bb` on `feature/graph-first-ux`, branch
+CI 49393704074 SUCCESS). He then approved merging the same day
+(23:11 EET; further edits/fixes to follow): merge commit `9832636e`
+into `main`, history preserved, feature branch kept. No new release
+was cut — alpha.7 already contains this content. `main` is now the
+graph-first build; alpha.6 is superseded.
