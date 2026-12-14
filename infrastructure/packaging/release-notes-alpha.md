@@ -1,8 +1,14 @@
-## Endpoint Intelligence 0.1.0-alpha (Windows x64)
+## Endpoint Intelligence 0.1.0-alpha.1 (Windows x64)
 
-First downloadable alpha: Windows Service + desktop app in one zip, so
-the product can be tried on a real Windows 11 machine without building
-from source. Run instructions (Arabic + English) are in `README-RUN.md`
+Downloadable alpha: Windows Service + desktop app in one zip, so the
+product can be tried on a real Windows 11 machine without building from
+source.
+
+**Fix in alpha.1:** the v0.1.0-alpha desktop exe loaded the Vite dev
+server URL and showed "localhost refused to connect". The release build
+now embeds the frontend (Tauri custom-protocol), with CI guards against
+regression. **Do not use v0.1.0-alpha; it is superseded by this
+release.** Run instructions (Arabic + English) are in `README-RUN.md`
 inside the zip: **console mode first, no install**.
 
 ### Honest status

@@ -66,3 +66,14 @@ this file is the history behind it.
   SHA256 f959b8a5…03e4) + SHA256SUMS.txt; download hash and zip
   contents verified against the release asset digest.
 - **Open:** Abdullah's real-Windows verification; artifacts unsigned.
+
+## 2026-12-14 — Alpha.1 fix (desktop localhost bug)
+
+- **Incident:** v0.1.0-alpha desktop exe showed "localhost refused to
+  connect" on Abdullah's machine. Cause: raw `cargo build` in the
+  packaging workflow without Tauri's `custom-protocol` feature, so the
+  binary loaded the Vite devUrl instead of embedded frontend assets.
+- **Fix:** `custom-protocol` is now a default feature of the desktop
+  crate; workflow builds it explicitly; CI config guard + binary
+  devUrl-string guard added; republished as v0.1.0-alpha.1.
+- **Open:** Abdullah re-download + real-Windows verification.

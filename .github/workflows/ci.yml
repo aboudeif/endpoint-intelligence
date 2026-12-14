@@ -32,6 +32,20 @@ jobs:
         run: |
           npm ci
           npm run desktop:build
+      # Regression guard (v0.1.0-alpha shipped a desktop exe that loaded the
+      # Vite devUrl): the desktop crate must keep custom-protocol as a
+      # default feature so release builds embed the frontend.
+      - name: Guard - desktop custom-protocol feature stays default
+        shell: pwsh
+        run: |
+          $manifest = Get-Content apps/desktop/src-tauri/Cargo.toml -Raw
+          if ($manifest -notmatch 'default\s*=\s*\[\s*"custom-protocol"\s*\]') {
+            throw "apps/desktop/src-tauri/Cargo.toml must declare default = [`"custom-protocol`"]"
+          }
+          if ($manifest -notmatch 'custom-protocol\s*=\s*\[\s*"tauri/custom-protocol"\s*\]') {
+            throw "custom-protocol feature must map to tauri/custom-protocol"
+          }
+          Write-Host "OK: custom-protocol is a default feature"
       - name: Format check
         run: cargo fmt --all -- --check
       - name: Clippy

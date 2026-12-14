@@ -1,6 +1,6 @@
 # Execution State — Endpoint Intelligence
 
-Last updated: 2026-12-14 (Windows alpha download published).
+Last updated: 2026-12-14 (alpha.1 localhost fix published).
 
 ## Current state
 
@@ -15,10 +15,12 @@ Last updated: 2026-12-14 (Windows alpha download published).
   `06-known-limitations.md`. Artifacts unsigned; version 0.1.0.
 - Governing plan: `SOURCE_OF_TRUTH.md`. Visual contract: mockups 02
   (ribbon workspace) + 01 (Arabic RTL).
-- **Windows alpha download ready:** prerelease v0.1.0-alpha
-  (service + desktop zip, unsigned, README-RUN ar/en; build run
-  49173918221). Awaiting Abdullah's real-Windows verification
-  (console mode first; install only with explicit approval).
+- **Windows alpha download ready:** prerelease **v0.1.0-alpha.1**
+  (service + desktop zip, unsigned, README-RUN ar/en). v0.1.0-alpha
+  desktop was broken (loaded Vite devUrl localhost; raw cargo build
+  without Tauri custom-protocol) and is superseded. Awaiting Abdullah's
+  real-Windows verification (console mode first; install only with
+  explicit approval).
 - Next: Abdullah real-Windows verification + fix round; ETW TDH payload
   decoding; subscribe streaming; approval-token issuance; installer.
 

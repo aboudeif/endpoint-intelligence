@@ -45,3 +45,23 @@ exes, README-RUN.md, LICENSE, manifest.json, inner SHA256SUMS.txt.
 Unsigned alpha; SmartScreen will warn. Awaiting Abdullah's real-Windows
 verification (console mode first; service install only with explicit
 approval, prefer VM).
+
+## Alpha.1 fix — desktop loaded localhost (2026-12-14)
+
+Abdullah ran the v0.1.0-alpha desktop exe and got WebView error
+"localhost refused to connect / ERR_CONNECTION_REFUSED". Root cause: the
+windows-build workflow built the desktop with a raw `cargo build
+--release`, which does not enable Tauri's `custom-protocol` feature
+(the Tauri CLI enables it automatically), so the shipped binary loaded
+the Vite `devUrl` (http://localhost:1420) instead of the embedded
+frontend, even though the frontend had been built first.
+
+Fix: `apps/desktop/src-tauri/Cargo.toml` now declares
+`default = ["custom-protocol"]` (standard Tauri template shape), the
+windows-build workflow builds the desktop with `--features
+custom-protocol` explicitly, and two regression guards were added:
+CI asserts the feature stays default, and the packaging workflow fails
+if the built desktop exe contains the devUrl string. Republished as
+prerelease **v0.1.0-alpha.1**; v0.1.0-alpha desktop is broken and
+superseded. Real-Windows verification still pending Abdullah's rerun
+(console mode first; service install only with explicit approval).
