@@ -11,7 +11,7 @@ on:
       version:
         description: "Package version (tag becomes v<version>)"
         required: true
-        default: "0.1.0-alpha.3"
+        default: "0.1.0-alpha.4"
       publish_release:
         description: "Publish/update the GitHub prerelease"
         type: boolean

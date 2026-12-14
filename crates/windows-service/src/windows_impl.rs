@@ -308,6 +308,7 @@ pub fn serve(
         }
         let runtime = runtime.clone();
         let max_frame = config.ipc_max_message_bytes;
+        let max_response = config.ipc_max_response_bytes;
         let rate = config.ipc_rate_limit_per_sec;
         client_threads.push(std::thread::spawn(move || {
             let mut pipe = pipe;
@@ -332,6 +333,7 @@ pub fn serve(
                     }
                 },
                 max_frame,
+                max_response,
                 rate,
             );
         }));

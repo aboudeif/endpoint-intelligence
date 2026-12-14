@@ -421,9 +421,41 @@ impl AgentRuntime {
         }
     }
 
+    /// Bounds one list response and returns honest page metadata. A
+    /// truncated list is always labelled with the pre-limit total; the UI
+    /// must never present a page as the complete set.
+    fn page<T>(items: Vec<T>, limit: usize) -> (Vec<T>, Value) {
+        let total = items.len();
+        let page: Vec<T> = items.into_iter().take(limit).collect();
+        let returned = page.len();
+        (
+            page,
+            json!({
+                "total": total,
+                "returned": returned,
+                "limit": limit,
+                "truncated": returned < total,
+            }),
+        )
+    }
+
     fn events_json(&self, filter: EventFilter) -> Value {
+        let limit = filter.limit.unwrap_or(DEFAULT_QUERY_LIMIT);
         match self.store.query_events(&filter) {
-            Ok(events) => json!({"events": events}),
+            Ok(events) => {
+                let returned = events.len();
+                json!({
+                    "events": events,
+                    "page": {
+                        "returned": returned,
+                        "limit": limit,
+                        // The store query is limit-bounded; reaching the
+                        // limit may mean older/newer rows exist beyond it.
+                        "limit_reached": returned >= limit,
+                        "truncated": returned >= limit,
+                    }
+                })
+            }
             Err(e) => json!({"events": [], "error": e.to_string()}),
         }
     }
@@ -463,9 +495,20 @@ impl AgentRuntime {
                 let processes = self.store.list_process_instances(true).unwrap_or_default();
                 let connections = self.store.list_connections(None).unwrap_or_default();
                 let graph = ei_graph_engine::build_process_topology(&processes, &connections);
+                // Topology is not semantically truncated: chunked IPC
+                // transport carries the complete graph, while entity
+                // attributes are summaries (full records are below).
                 json!({
                     "entities": graph.entities.values().collect::<Vec<_>>(),
                     "relationships": graph.relationships,
+                    "counts": {
+                        "processes": processes.len(),
+                        "connections": connections.len(),
+                        "entities": graph.entities.len(),
+                        "relationships": graph.relationships.len(),
+                    },
+                    "truncated": false,
+                    "generated_at": ei_telemetry::now_ms(),
                     "processes": processes,
                     "connections": connections,
                 })
@@ -479,16 +522,24 @@ impl AgentRuntime {
                     .get_process_instance(&request.process_instance_id)
                 {
                     Ok(Some(process)) => {
-                        let connections = self
-                            .store
-                            .list_connections(Some(&request.process_instance_id))
-                            .unwrap_or_default();
+                        let (connections, connections_page) = Self::page(
+                            self.store
+                                .list_connections(Some(&request.process_instance_id))
+                                .unwrap_or_default(),
+                            limit,
+                        );
                         let events = self.events_json(EventFilter {
                             process_instance_id: Some(request.process_instance_id.clone()),
                             limit: Some(limit),
                             ..Default::default()
                         });
-                        json!({"process": process, "connections": connections, "events": events["events"]})
+                        json!({
+                            "process": process,
+                            "connections": connections,
+                            "connections_page": connections_page,
+                            "events": events["events"],
+                            "events_page": events["page"],
+                        })
                     }
                     Ok(None) => return fail("process instance not found".into()),
                     Err(e) => return fail(e.to_string()),
@@ -510,27 +561,47 @@ impl AgentRuntime {
                             .then_some(request.process_instance_id.as_str()),
                     )
                     .unwrap_or_default();
-                json!({"connections": connections.into_iter().take(limit).collect::<Vec<_>>()})
+                let (connections, page) = Self::page(connections, limit);
+                json!({"connections": connections, "page": page})
             }
-            query_kinds::FILES => json!({
-                "records": self.store.list_records("file_activities").unwrap_or_default(),
-                "events": self.events_json(EventFilter {
+            query_kinds::FILES => {
+                let (records, page) = Self::page(
+                    self.store
+                        .list_records("file_activities")
+                        .unwrap_or_default(),
+                    limit,
+                );
+                let events = self.events_json(EventFilter {
                     event_type: Some("file.created".into()),
                     limit: Some(limit),
                     ..Default::default()
-                })["events"],
-                "watch_paths": self.config.file_watch_paths,
-                "status": self.file_status,
-            }),
-            query_kinds::REGISTRY => json!({
-                "records": self.store.list_records("registry").unwrap_or_default(),
-                "watched_keys": if self.registry.is_some() { REGISTRY_WATCH_KEYS.to_vec() } else { Vec::new() },
-                "profile": self.config.profile,
-            }),
+                });
+                json!({
+                    "records": records,
+                    "page": page,
+                    "events": events["events"],
+                    "events_page": events["page"],
+                    "watch_paths": self.config.file_watch_paths,
+                    "status": self.file_status,
+                })
+            }
+            query_kinds::REGISTRY => {
+                let (records, page) = Self::page(
+                    self.store.list_records("registry").unwrap_or_default(),
+                    limit,
+                );
+                json!({
+                    "records": records,
+                    "page": page,
+                    "watched_keys": if self.registry.is_some() { REGISTRY_WATCH_KEYS.to_vec() } else { Vec::new() },
+                    "profile": self.config.profile,
+                })
+            }
             query_kinds::SERVICES => {
-                let inventory = self.system.inventory();
+                let (inventory, page) = Self::page(self.system.inventory(), limit);
                 json!({
                     "services": inventory,
+                    "page": page,
                     "availability": format!("{:?}", self.system.availability()).to_ascii_lowercase(),
                     "status": self.system.status_detail,
                 })
@@ -569,14 +640,27 @@ impl AgentRuntime {
                     &std::collections::HashMap::new(),
                     &ei_detection_engine::DetectionConfig::default(),
                 );
+                let (detections, detections_page) = Self::page(detections, limit);
+                let (stored, stored_page) = Self::page(
+                    self.store.list_records("detections").unwrap_or_default(),
+                    limit,
+                );
                 json!({
                     "detections": detections,
-                    "stored": self.store.list_records("detections").unwrap_or_default(),
+                    "page": detections_page,
+                    "stored": stored,
+                    "stored_page": stored_page,
                 })
             }
-            query_kinds::INVESTIGATIONS => json!({
-                "investigations": self.store.list_records("investigations").unwrap_or_default(),
-            }),
+            query_kinds::INVESTIGATIONS => {
+                let (investigations, page) = Self::page(
+                    self.store
+                        .list_records("investigations")
+                        .unwrap_or_default(),
+                    limit,
+                );
+                json!({"investigations": investigations, "page": page})
+            }
             query_kinds::AI_STATUS => json!({
                 "local_endpoint": self.config.ai_local_endpoint,
                 "cloud_enabled": self.config.ai_cloud_enabled,
@@ -585,7 +669,12 @@ impl AgentRuntime {
             }),
             query_kinds::POLICIES => match self.control.list_policies(&self.store) {
                 Ok(policies) => {
-                    json!({"policies": policies, "control_enabled": self.control.is_enabled()})
+                    let (policies, page) = Self::page(policies, limit);
+                    json!({
+                        "policies": policies,
+                        "page": page,
+                        "control_enabled": self.control.is_enabled()
+                    })
                 }
                 Err(e) => return fail(e.to_string()),
             },
@@ -607,8 +696,8 @@ impl AgentRuntime {
                                 .to_ascii_lowercase()
                                 .contains(&needle)
                     })
-                    .take(limit)
                     .collect();
+                let (processes, processes_page) = Self::page(processes, limit);
                 let events = self
                     .store
                     .query_events(&EventFilter {
@@ -622,9 +711,14 @@ impl AgentRuntime {
                             || e.entity_id.to_ascii_lowercase().contains(&needle)
                             || e.payload.to_string().to_ascii_lowercase().contains(&needle)
                     })
-                    .take(limit)
                     .collect::<Vec<_>>();
-                json!({"processes": processes, "events": events})
+                let (events, events_page) = Self::page(events, limit);
+                json!({
+                    "processes": processes,
+                    "processes_page": processes_page,
+                    "events": events,
+                    "events_page": events_page,
+                })
             }
             _ => return fail(format!("unhandled query kind {:?}", request.kind)),
         };

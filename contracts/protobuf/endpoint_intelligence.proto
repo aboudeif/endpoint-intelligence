@@ -1,12 +1,15 @@
 // Endpoint Intelligence IPC contract (plan §13.1, §13.4).
 //
-// Transport: Windows Named Pipes, one Envelope per length-prefixed frame
-// (u32 big-endian length + protobuf Envelope). The Rust implementation in
+// Transport: Windows Named Pipes, length-prefixed frames (u32 big-endian
+// length + protobuf Envelope). One logical response may span multiple
+// bounded chunk frames (Envelope chunk fields); clients assemble chunks
+// before decoding. The Rust implementation in
 // crates/ipc-server uses prost derive structs mirroring this file exactly;
 // keep both in sync. Field numbers must never be reused or renumbered;
 // add new fields with new numbers only.
 //
-// Protocol version: 1 (PROTOCOL_VERSION in ei-ipc-server). Handshakes with
+// Protocol version: 2 (PROTOCOL_VERSION in ei-ipc-server; v2 adds chunked
+// logical responses). Handshakes with
 // any other version are rejected explicitly.
 
 syntax = "proto3";
@@ -95,5 +98,12 @@ message ControlResponse {
 // control_response. payload is the protobuf encoding of that message.
 message Envelope {
   string kind = 1;
+  // One chunk of the protobuf encoding of the named message.
   bytes payload = 2;
+  // Zero-based chunk position; protocol v2 senders always set chunk_count >= 1.
+  uint32 chunk_index = 3;
+  // Total chunks in this logical message.
+  uint32 chunk_count = 4;
+  // Total message payload bytes across all chunks.
+  uint64 total_payload_bytes = 5;
 }

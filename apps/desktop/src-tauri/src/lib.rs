@@ -76,6 +76,7 @@ mod pipe_client {
             pipe_name: config.pipe_name.clone(),
             client_name: CLIENT_NAME.to_string(),
             max_frame_bytes: config.ipc_max_message_bytes,
+            max_response_bytes: config.ipc_max_response_bytes,
             reconnect_initial_delay: Duration::from_millis(config.ipc_reconnect_initial_delay_ms),
             reconnect_max_delay: Duration::from_millis(config.ipc_reconnect_max_delay_ms),
         }

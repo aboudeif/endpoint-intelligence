@@ -14,16 +14,30 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 use thiserror::Error;
 
-/// IPC protocol version. Handshakes with a different version are rejected
-/// with an explicit message, never silently mis-parsed (§13.4).
-pub const PROTOCOL_VERSION: u32 = 1;
+/// IPC protocol version. Version 2 adds chunked logical responses: one
+/// response may span multiple bounded frames, so older clients that expect
+/// exactly one frame must be rejected explicitly rather than mis-parse a
+/// partial payload. Handshakes with a different version are rejected with
+/// an explicit message, never silently mis-parsed (§13.4).
+pub const PROTOCOL_VERSION: u32 = 2;
 /// Server name reported in handshakes.
 pub const SERVER_NAME: &str = "endpoint-intelligence-service";
 /// Frame header size: u32 big-endian payload length.
 pub const FRAME_HEADER_BYTES: usize = 4;
-/// Default frame cap, mirroring ei-configuration's default (4 MiB). The
-/// service passes the configured `ipc_max_message_bytes` explicitly.
+/// Default frame cap, mirroring ei-configuration's default (4 MiB). This
+/// bounds one wire frame, not one logical response. The service passes the
+/// configured `ipc_max_message_bytes` explicitly.
 pub const DEFAULT_MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
+/// Default assembled logical-response cap, mirroring ei-configuration.
+pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
+/// Preferred payload bytes per chunk frame. 1 MiB keeps pipe writes and
+/// client assembly incremental without excessive frame overhead; the
+/// effective chunk is reduced when a smaller frame cap is configured.
+pub const DEFAULT_CHUNK_PAYLOAD_BYTES: usize = 1024 * 1024;
+/// Conservative allowance for protobuf envelope fields around a chunk.
+/// Internal message-kind strings are short; reserving 1 KiB guarantees the
+/// encoded chunk stays below the configured frame cap.
+pub const CHUNK_ENVELOPE_OVERHEAD_BYTES: usize = 1024;
 /// Rate-limit window for [`RateLimiter`].
 pub const RATE_LIMIT_WINDOW_MS: i64 = 1_000;
 
@@ -150,6 +164,16 @@ pub struct Envelope {
     pub kind: String,
     #[prost(bytes = "vec", tag = "2")]
     pub payload: Vec<u8>,
+    /// Zero-based chunk position within one logical message. Protocol v2
+    /// senders always set chunk_count >= 1, including single-frame replies.
+    #[prost(uint32, tag = "3")]
+    pub chunk_index: u32,
+    /// Total chunks in this logical message.
+    #[prost(uint32, tag = "4")]
+    pub chunk_count: u32,
+    /// Total protobuf payload bytes across all chunks, before chunking.
+    #[prost(uint64, tag = "5")]
+    pub total_payload_bytes: u64,
 }
 
 /// Envelope kind strings.
@@ -218,6 +242,10 @@ pub enum IpcError {
     Decode(#[from] prost::DecodeError),
     #[error("frame of {size} bytes exceeds maximum {max} bytes")]
     FrameTooLarge { size: usize, max: usize },
+    #[error("logical response of {size} bytes exceeds maximum {max} bytes")]
+    ResponseTooLarge { size: usize, max: usize },
+    #[error("invalid chunked response: {0}")]
+    InvalidChunk(String),
     #[error("truncated frame: expected {expected} bytes, got {actual}")]
     Truncated { expected: usize, actual: usize },
 }
@@ -239,15 +267,77 @@ pub fn encode_frame(envelope: &Envelope, max_bytes: usize) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Encodes a typed message into a framed envelope.
+/// Encodes a typed message into one framed envelope. Requests and small
+/// replies use this; logical responses that may exceed the frame cap use
+/// [`write_message_chunked`].
 pub fn encode_message<T: Message>(kind: &str, message: &T, max_bytes: usize) -> Result<Vec<u8>> {
+    let payload = message.encode_to_vec();
+    let total_payload_bytes = payload.len() as u64;
     encode_frame(
         &Envelope {
             kind: kind.to_string(),
-            payload: message.encode_to_vec(),
+            payload,
+            chunk_index: 0,
+            chunk_count: 1,
+            total_payload_bytes,
         },
         max_bytes,
     )
+}
+
+/// Encodes one logical message as one or more bounded chunk frames.
+///
+/// Alpha.3 sent each query response as a single frame, so a real machine's
+/// 5.8 MiB topology payload exceeded the 4 MiB frame cap and every refresh
+/// disconnected. Chunking separates the wire-frame bound (allocation and
+/// abuse control) from the assembled-response bound (finite total size).
+pub fn encode_message_chunks<T: Message>(
+    kind: &str,
+    message: &T,
+    max_frame_bytes: usize,
+    max_response_bytes: usize,
+) -> Result<Vec<Vec<u8>>> {
+    let payload = message.encode_to_vec();
+    if payload.len() > max_response_bytes {
+        return Err(IpcError::ResponseTooLarge {
+            size: payload.len(),
+            max: max_response_bytes,
+        });
+    }
+    let chunk_capacity = DEFAULT_CHUNK_PAYLOAD_BYTES
+        .min(max_frame_bytes.saturating_sub(CHUNK_ENVELOPE_OVERHEAD_BYTES))
+        .max(1);
+    let chunk_count = payload.len().div_ceil(chunk_capacity).max(1);
+    let chunk_count_u32 = u32::try_from(chunk_count).map_err(|_| {
+        IpcError::InvalidChunk("logical response requires too many chunks".to_string())
+    })?;
+    let mut frames = Vec::with_capacity(chunk_count);
+    if payload.is_empty() {
+        frames.push(encode_frame(
+            &Envelope {
+                kind: kind.to_string(),
+                payload,
+                chunk_index: 0,
+                chunk_count: 1,
+                total_payload_bytes: 0,
+            },
+            max_frame_bytes,
+        )?);
+        return Ok(frames);
+    }
+    for (index, chunk) in payload.chunks(chunk_capacity).enumerate() {
+        frames.push(encode_frame(
+            &Envelope {
+                kind: kind.to_string(),
+                payload: chunk.to_vec(),
+                chunk_index: index as u32,
+                chunk_count: chunk_count_u32,
+                total_payload_bytes: payload.len() as u64,
+            },
+            max_frame_bytes,
+        )?);
+    }
+    Ok(frames)
 }
 
 pub fn write_frame<W: Write>(writer: &mut W, envelope: &Envelope, max_bytes: usize) -> Result<()> {
@@ -265,6 +355,21 @@ pub fn write_message<W: Write, T: Message>(
 ) -> Result<()> {
     let frame = encode_message(kind, message, max_bytes)?;
     writer.write_all(&frame)?;
+    writer.flush()?;
+    Ok(())
+}
+
+/// Writes one logical message as bounded chunk frames and flushes once.
+pub fn write_message_chunked<W: Write, T: Message>(
+    writer: &mut W,
+    kind: &str,
+    message: &T,
+    max_frame_bytes: usize,
+    max_response_bytes: usize,
+) -> Result<()> {
+    for frame in encode_message_chunks(kind, message, max_frame_bytes, max_response_bytes)? {
+        writer.write_all(&frame)?;
+    }
     writer.flush()?;
     Ok(())
 }
@@ -300,6 +405,87 @@ pub fn read_frame<R: Read>(reader: &mut R, max_bytes: usize) -> Result<Option<En
         });
     }
     Ok(Some(Envelope::decode(payload.as_slice())?))
+}
+
+/// Reads and assembles one logical message from bounded chunk frames.
+///
+/// Chunk metadata is validated strictly: same kind, sequential indices,
+/// consistent chunk count/total, and assembled payload no larger than
+/// `max_response_bytes`. A legacy single frame with zero chunk metadata is
+/// accepted as one chunk for in-memory tests; protocol v2 peers always set
+/// the metadata.
+pub fn read_message_assembled<R: Read>(
+    reader: &mut R,
+    max_frame_bytes: usize,
+    max_response_bytes: usize,
+) -> Result<Option<Envelope>> {
+    let Some(first) = read_frame(reader, max_frame_bytes)? else {
+        return Ok(None);
+    };
+    if first.chunk_count == 0 {
+        if first.payload.len() > max_response_bytes {
+            return Err(IpcError::ResponseTooLarge {
+                size: first.payload.len(),
+                max: max_response_bytes,
+            });
+        }
+        return Ok(Some(first));
+    }
+    if first.chunk_index != 0 {
+        return Err(IpcError::InvalidChunk(format!(
+            "first chunk index is {}, expected 0",
+            first.chunk_index
+        )));
+    }
+    let total = usize::try_from(first.total_payload_bytes).map_err(|_| {
+        IpcError::InvalidChunk("total payload size does not fit this platform".to_string())
+    })?;
+    if total > max_response_bytes {
+        return Err(IpcError::ResponseTooLarge {
+            size: total,
+            max: max_response_bytes,
+        });
+    }
+    let kind = first.kind.clone();
+    let chunk_count = first.chunk_count;
+    let mut payload = Vec::with_capacity(total);
+    payload.extend_from_slice(&first.payload);
+    for expected_index in 1..chunk_count {
+        let chunk = read_frame(reader, max_frame_bytes)?.ok_or_else(|| {
+            IpcError::InvalidChunk(format!(
+                "connection ended after chunk {} of {chunk_count}",
+                expected_index - 1
+            ))
+        })?;
+        if chunk.kind != kind
+            || chunk.chunk_index != expected_index
+            || chunk.chunk_count != chunk_count
+            || chunk.total_payload_bytes != first.total_payload_bytes
+        {
+            return Err(IpcError::InvalidChunk(format!(
+                "chunk {expected_index} metadata does not match the first chunk"
+            )));
+        }
+        payload.extend_from_slice(&chunk.payload);
+        if payload.len() > total {
+            return Err(IpcError::InvalidChunk(format!(
+                "assembled payload exceeds declared total {total} bytes"
+            )));
+        }
+    }
+    if payload.len() != total {
+        return Err(IpcError::InvalidChunk(format!(
+            "assembled payload is {} bytes, declared total is {total}",
+            payload.len()
+        )));
+    }
+    Ok(Some(Envelope {
+        kind,
+        payload,
+        chunk_index: 0,
+        chunk_count: 1,
+        total_payload_bytes: total as u64,
+    }))
 }
 
 /// Decodes the payload of an envelope as a typed message.
@@ -384,6 +570,7 @@ pub struct PipeClientSettings {
     pub pipe_name: String,
     pub client_name: String,
     pub max_frame_bytes: usize,
+    pub max_response_bytes: usize,
     pub reconnect_initial_delay: std::time::Duration,
     pub reconnect_max_delay: std::time::Duration,
 }
@@ -498,19 +685,23 @@ impl PipeClient {
                     format!("handshake write failed: {err}"),
                 ))
             })?;
-            let envelope = read_frame(&mut pipe, self.settings.max_frame_bytes)
-                .map_err(|err| {
-                    IpcError::Io(io::Error::new(
-                        io::ErrorKind::BrokenPipe,
-                        format!("handshake read failed: {err}"),
-                    ))
-                })?
-                .ok_or_else(|| {
-                    IpcError::Io(io::Error::new(
-                        io::ErrorKind::BrokenPipe,
-                        "service closed the pipe during handshake",
-                    ))
-                })?;
+            let envelope = read_message_assembled(
+                &mut pipe,
+                self.settings.max_frame_bytes,
+                self.settings.max_response_bytes,
+            )
+            .map_err(|err| {
+                IpcError::Io(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    format!("handshake read failed: {err}"),
+                ))
+            })?
+            .ok_or_else(|| {
+                IpcError::Io(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    "service closed the pipe during handshake",
+                ))
+            })?;
             if envelope.kind != message_kinds::HANDSHAKE_RESPONSE {
                 return Err(IpcError::Io(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -566,6 +757,7 @@ impl PipeClient {
         #[cfg(windows)]
         {
             let max_frame_bytes = self.settings.max_frame_bytes;
+            let max_response_bytes = self.settings.max_response_bytes;
             let result = (|| -> Result<Resp> {
                 let pipe = self.pipe.as_mut().expect("connected pipe");
                 write_message(pipe, kind, request, max_frame_bytes).map_err(|err| {
@@ -574,7 +766,7 @@ impl PipeClient {
                         format!("{kind} write failed: {err}"),
                     ))
                 })?;
-                let envelope = read_frame(pipe, max_frame_bytes)
+                let envelope = read_message_assembled(pipe, max_frame_bytes, max_response_bytes)
                     .map_err(|err| {
                         IpcError::Io(io::Error::new(
                             io::ErrorKind::BrokenPipe,
@@ -787,6 +979,9 @@ mod tests {
         let big = Envelope {
             kind: "x".into(),
             payload: vec![0u8; 2048],
+            chunk_index: 0,
+            chunk_count: 1,
+            total_payload_bytes: 2048,
         };
         assert!(matches!(
             encode_frame(&big, 1024),
@@ -805,6 +1000,64 @@ mod tests {
         assert!(matches!(
             read_frame(&mut cursor, DEFAULT_MAX_FRAME_BYTES),
             Err(IpcError::FrameTooLarge { .. })
+        ));
+    }
+
+    #[test]
+    fn logical_response_above_frame_cap_is_chunked_and_assembled() {
+        // Regression for alpha.3 on a real machine: the topology response
+        // was 5,825,029 bytes against a 4 MiB single-frame cap.
+        let response = QueryResponse {
+            request_id: "large-topology".into(),
+            ok: true,
+            error: String::new(),
+            payload_json: "x".repeat(DEFAULT_MAX_FRAME_BYTES + 1_000_000),
+        };
+        let frames = encode_message_chunks(
+            message_kinds::QUERY_RESPONSE,
+            &response,
+            DEFAULT_MAX_FRAME_BYTES,
+            DEFAULT_MAX_RESPONSE_BYTES,
+        )
+        .unwrap();
+        assert!(frames.len() > 1, "large response must use multiple frames");
+        assert!(
+            frames
+                .iter()
+                .all(|frame| frame.len() <= DEFAULT_MAX_FRAME_BYTES + FRAME_HEADER_BYTES),
+            "every chunk frame must respect the frame cap"
+        );
+        let wire: Vec<u8> = frames.concat();
+        let mut cursor = Cursor::new(wire);
+        let assembled = read_message_assembled(
+            &mut cursor,
+            DEFAULT_MAX_FRAME_BYTES,
+            DEFAULT_MAX_RESPONSE_BYTES,
+        )
+        .unwrap()
+        .unwrap();
+        let decoded: QueryResponse = decode_payload(&assembled).unwrap();
+        assert_eq!(decoded, response);
+        assert!(read_message_assembled(
+            &mut cursor,
+            DEFAULT_MAX_FRAME_BYTES,
+            DEFAULT_MAX_RESPONSE_BYTES,
+        )
+        .unwrap()
+        .is_none());
+    }
+
+    #[test]
+    fn assembled_response_cap_is_enforced() {
+        let response = QueryResponse {
+            request_id: "too-large".into(),
+            ok: true,
+            error: String::new(),
+            payload_json: "x".repeat(2_048),
+        };
+        assert!(matches!(
+            encode_message_chunks(message_kinds::QUERY_RESPONSE, &response, 4_096, 1_024),
+            Err(IpcError::ResponseTooLarge { .. })
         ));
     }
 

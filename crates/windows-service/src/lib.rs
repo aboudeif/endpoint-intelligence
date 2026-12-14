@@ -10,8 +10,8 @@ use ei_agent_runtime::AgentRuntime;
 use ei_configuration::AppConfig;
 use ei_ipc_server::{
     authorize, decode_payload, message_kinds, operation_for_kind, read_frame, validate_handshake,
-    write_message, ControlRequest, HandshakeRequest, HealthRequest, HealthResponse, QueryRequest,
-    RateLimiter, Role, SubscribeRequest,
+    write_message_chunked, ControlRequest, HandshakeRequest, HealthRequest, HealthResponse,
+    QueryRequest, RateLimiter, Role, SubscribeRequest,
 };
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -197,6 +197,7 @@ pub fn serve_connection<S: Read + Write>(
     runtime: &Arc<Mutex<AgentRuntime>>,
     authenticate: impl FnOnce() -> (Role, String),
     max_frame_bytes: usize,
+    max_response_bytes: usize,
     rate_limit_per_sec: u32,
 ) {
     let mut limiter = RateLimiter::new(rate_limit_per_sec);
@@ -242,11 +243,12 @@ pub fn serve_connection<S: Read + Write>(
                     Ok(request) => {
                         let response = validate_handshake(&request);
                         handshaken = response.accepted;
-                        write_message(
+                        write_message_chunked(
                             stream,
                             message_kinds::HANDSHAKE_RESPONSE,
                             &response,
                             max_frame_bytes,
+                            max_response_bytes,
                         )
                     }
                     Err(e) => {
@@ -261,11 +263,12 @@ pub fn serve_connection<S: Read + Write>(
                         .lock()
                         .unwrap_or_else(|p| p.into_inner())
                         .handle_query(&request, role);
-                    write_message(
+                    write_message_chunked(
                         stream,
                         message_kinds::QUERY_RESPONSE,
                         &response,
                         max_frame_bytes,
+                        max_response_bytes,
                     )
                 }
                 Err(e) => {
@@ -279,11 +282,12 @@ pub fn serve_connection<S: Read + Write>(
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
                     .health_response();
-                write_message(
+                write_message_chunked(
                     stream,
                     message_kinds::HEALTH_RESPONSE,
                     &response,
                     max_frame_bytes,
+                    max_response_bytes,
                 )
             }
             message_kinds::SUBSCRIBE_REQUEST => match decode_payload::<SubscribeRequest>(&envelope)
@@ -304,11 +308,12 @@ pub fn serve_connection<S: Read + Write>(
                             event_json: serde_json::to_string(&event)
                                 .unwrap_or_else(|_| "{}".into()),
                         };
-                        result = write_message(
+                        result = write_message_chunked(
                             stream,
                             message_kinds::EVENT_NOTIFICATION,
                             &notification,
                             max_frame_bytes,
+                            max_response_bytes,
                         );
                         if result.is_err() {
                             break;
@@ -327,11 +332,12 @@ pub fn serve_connection<S: Read + Write>(
                         .lock()
                         .unwrap_or_else(|p| p.into_inner())
                         .handle_control(&request, role, actor);
-                    write_message(
+                    write_message_chunked(
                         stream,
                         message_kinds::CONTROL_RESPONSE,
                         &response,
                         max_frame_bytes,
+                        max_response_bytes,
                     )
                 }
                 Err(e) => {
@@ -524,6 +530,7 @@ mod tests {
             &runtime,
             || (Role::Reader, "tester".to_string()),
             1_000_000,
+            8_000_000,
             100,
         );
         // Two response frames must have been written.

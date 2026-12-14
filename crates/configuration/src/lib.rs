@@ -31,11 +31,22 @@ pub const DEFAULT_PROFILE: &str = "standard";
 pub const DEFAULT_RETENTION_DAYS: u32 = 30;
 /// Upper retention bound (10 years) to catch unit mistakes in config files.
 pub const MAX_RETENTION_DAYS: u32 = 3_650;
-/// 4 MiB IPC frame cap: topology payloads for thousands of nodes fit, while
-/// a hostile/buggy client cannot force unbounded allocation (§13.4).
+/// 4 MiB IPC *frame* cap. Larger logical responses are split into chunk
+/// frames by ei-ipc-server (alpha.3 incorrectly treated this as a whole-
+/// response cap, so a real machine's ~5.8 MiB topology response could not
+/// be delivered). The frame bound still prevents a hostile/buggy peer from
+/// forcing unbounded allocation for one frame (§13.4).
 pub const DEFAULT_IPC_MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 /// Smallest accepted IPC frame cap; below this even a handshake is at risk.
 pub const MIN_IPC_MAX_MESSAGE_BYTES: usize = 1_024;
+/// Largest accepted IPC frame cap. Chunking makes larger frames unnecessary;
+/// this bound catches unit mistakes and limits per-frame allocation.
+pub const MAX_IPC_MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+/// 64 MiB assembled-response cap: comfortably above real-machine topology
+/// and bounded query payloads, while chunk assembly remains finite.
+pub const DEFAULT_IPC_MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
+/// Absolute assembled-response bound (256 MiB) to catch unit mistakes.
+pub const MAX_IPC_MAX_RESPONSE_BYTES: usize = 256 * 1024 * 1024;
 /// IPC requests per second per client: far above UI query rates, low enough
 /// to bound abuse (§13.4 rate limiting).
 pub const DEFAULT_IPC_RATE_LIMIT_PER_SEC: u32 = 100;
@@ -188,6 +199,7 @@ pub struct AppConfig {
     pub profile: String,
     pub retention_days: u32,
     pub ipc_max_message_bytes: usize,
+    pub ipc_max_response_bytes: usize,
     pub ipc_rate_limit_per_sec: u32,
     pub ipc_reconnect_initial_delay_ms: u64,
     pub ipc_reconnect_max_delay_ms: u64,
@@ -214,6 +226,7 @@ impl Default for AppConfig {
             profile: DEFAULT_PROFILE.to_string(),
             retention_days: DEFAULT_RETENTION_DAYS,
             ipc_max_message_bytes: DEFAULT_IPC_MAX_MESSAGE_BYTES,
+            ipc_max_response_bytes: DEFAULT_IPC_MAX_RESPONSE_BYTES,
             ipc_rate_limit_per_sec: DEFAULT_IPC_RATE_LIMIT_PER_SEC,
             ipc_reconnect_initial_delay_ms: DEFAULT_IPC_RECONNECT_INITIAL_DELAY_MS,
             ipc_reconnect_max_delay_ms: DEFAULT_IPC_RECONNECT_MAX_DELAY_MS,
@@ -290,6 +303,11 @@ impl AppConfig {
                 }
                 "IPC_MAX_MESSAGE_BYTES" => {
                     self.ipc_max_message_bytes = value
+                        .parse()
+                        .map_err(|_| err("expected unsigned integer"))?
+                }
+                "IPC_MAX_RESPONSE_BYTES" => {
+                    self.ipc_max_response_bytes = value
                         .parse()
                         .map_err(|_| err("expected unsigned integer"))?
                 }
@@ -385,9 +403,18 @@ impl AppConfig {
         if self.retention_days == 0 || self.retention_days > MAX_RETENTION_DAYS {
             return Err(invalid("retention_days must be between 1 and 3650"));
         }
-        if self.ipc_max_message_bytes < MIN_IPC_MAX_MESSAGE_BYTES {
+        if self.ipc_max_message_bytes < MIN_IPC_MAX_MESSAGE_BYTES
+            || self.ipc_max_message_bytes > MAX_IPC_MAX_MESSAGE_BYTES
+        {
             return Err(invalid(
-                "ipc_max_message_bytes is below the minimum frame size",
+                "ipc_max_message_bytes must be between 1024 and 16777216 bytes",
+            ));
+        }
+        if self.ipc_max_response_bytes < self.ipc_max_message_bytes
+            || self.ipc_max_response_bytes > MAX_IPC_MAX_RESPONSE_BYTES
+        {
+            return Err(invalid(
+                "ipc_max_response_bytes must be at least ipc_max_message_bytes and at most 268435456 bytes",
             ));
         }
         if self.ipc_rate_limit_per_sec == 0 {
@@ -475,6 +502,7 @@ mod tests {
             ("EI_PROFILE".into(), "forensic".into()),
             ("EI_RETENTION_DAYS".into(), "90".into()),
             ("EI_CONTROL_ENABLED".into(), "true".into()),
+            ("EI_IPC_MAX_RESPONSE_BYTES".into(), "8388608".into()),
             ("EI_FILE_WATCH_PATHS".into(), r"C:\Users, D:\Data".into()),
             ("UNRELATED".into(), "x".into()),
         ])
@@ -483,6 +511,7 @@ mod tests {
         assert_eq!(c.collection_profile(), CollectionProfile::Forensic);
         assert_eq!(c.retention_days, 90);
         assert!(c.control_enabled);
+        assert_eq!(c.ipc_max_response_bytes, 8 * 1024 * 1024);
         assert_eq!(c.file_watch_paths.len(), 2);
     }
 
@@ -493,6 +522,9 @@ mod tests {
         assert!(AppConfig::from_toml_str("ai_cloud_enabled = true\n").is_err());
         // Packet capture outside forensic profile is refused.
         assert!(AppConfig::from_toml_str("packet_capture_enabled = true\n").is_err());
+        // Assembled-response cap cannot be below one frame or unbounded.
+        assert!(AppConfig::from_toml_str("ipc_max_response_bytes = 1024\n").is_err());
+        assert!(AppConfig::from_toml_str("ipc_max_message_bytes = 33554432\n").is_err());
         let mut c = AppConfig::default();
         assert!(c
             .apply_env([("EI_RETENTION_DAYS".into(), "soon".into())])

@@ -20,6 +20,13 @@ Conventions for every payload:
 - On error, `QueryResponse.ok` is `false`, `error` is a human-readable
   message and `payload_json` is `"{}"`. Errors are never disguised as
   empty-but-successful results.
+- List responses that apply `limit` carry page metadata (`page`, or a
+  list-specific `*_page`): `{ "total": N, "returned": M, "limit": L,
+  "truncated": bool }`. Truncation is never silent. Timeline page metadata
+  uses `limit_reached` because its store query is limit-bounded.
+- Transport chunking is separate from semantic pagination: a complete
+  logical response larger than one IPC frame is split into bounded chunk
+  frames and assembled by the client (protocol v2).
 
 ## Shared object shapes (ei-common)
 
@@ -62,7 +69,7 @@ See `contracts/events/event-envelope.schema.json`.
 ### Entity / Relationship (graph)
 ```json
 { "id": "proc-4212-...", "kind": "process_instance", "label": "chrome.exe",
-  "attributes": { "...": "kind-specific, ProcessInstance for processes" } }
+  "attributes": { "...": "summary fields; full records are in topology processes/connections" } }
 { "id": "rel:parent_of:a->b", "from": "a", "to": "b", "kind": "PARENT_OF",
   "valid_from": 1735689600000, "valid_to": null,
   "observed_at": 1735689600000, "source_event_id": null,
@@ -102,10 +109,16 @@ Service/host overview for the workspace header and status bar.
 Graph for the topology canvas. With `until_ms` set, the topology is
 reconstructed as of that timestamp; otherwise it is the live topology.
 ```json
-{ "entities": [ "Entity..." ], "relationships": [ "Relationship..." ],
-  "at_ms": null, "generated_at": 1735689660000 }
+{ "entities": [ "Entity (summary attributes)..." ],
+  "relationships": [ "Relationship..." ],
+  "processes": [ "ProcessInstance..." ],
+  "connections": [ "ConnectionRecord..." ],
+  "counts": { "processes": 128, "connections": 64,
+              "entities": 220, "relationships": 260 },
+  "truncated": false, "generated_at": 1735689660000 }
 ```
-`at_ms` echoes the reconstruction timestamp, `null` for live.
+Topology is not semantically truncated; chunked transport carries the
+complete graph and `counts` reports complete totals.
 
 ### `process_details`
 Requires `process_instance_id`. `process` is `null` when unknown.

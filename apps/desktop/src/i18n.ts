@@ -96,6 +96,7 @@ const en = {
   notCollected: 'Not collected by the current profile or collector set.',
   loading: 'Loading…',
   truncatedRows: 'Showing the first rows only.',
+  truncatedResults: 'Some lists reached the service result limit; totals in the service response are higher than the rows shown.',
   refreshNow: 'Refresh now',
 
   cardNetwork: 'Network',
@@ -333,6 +334,7 @@ const ar: Record<MessageKey, string> = {
   notCollected: 'غير مجمع في ملف التجميع أو مجموعة المجمعات الحالية.',
   loading: 'جارٍ التحميل…',
   truncatedRows: 'يُعرض أول الصفوف فقط.',
+  truncatedResults: 'وصلت بعض القوائم إلى حد نتائج الخدمة؛ الإجماليات في استجابة الخدمة أعلى من الصفوف المعروضة.',
   refreshNow: 'حدّث الآن',
 
   cardNetwork: 'الشبكة',

@@ -1,26 +1,32 @@
-## Endpoint Intelligence 0.1.0-alpha.3 (Windows x64)
+## Endpoint Intelligence 0.1.0-alpha.4 (Windows x64)
 
 Downloadable alpha: Windows Service + desktop app in one zip, so the
 product can be tried on a real Windows 11 machine without building from
 source.
 
-**Fix in alpha.3:** alpha.2 authenticated, then service logs filled
-with repeated `IPC frame error … The pipe has been ended (os error
--2147024787)` warnings. The desktop opened a fresh one-query pipe for
-every parallel UI refresh query and overlapping refreshes could queue
-behind slow collection, producing an authenticate/broken-pipe burst;
-the server also treated a normal named-pipe client close as a frame
-error and printed the HRESULT instead of Win32 error 109. The desktop
-now shares one persistent, serialized IPC connection with
-config-centralized reconnect backoff, the UI keeps one refresh in
-flight and backs off after failures, normal disconnects are clean,
-and executable hash/signer identity is cached instead of recomputed
-for every process on every poll. The windows-CI smoke test drives the
-real service through the shipped desktop PipeClient for two full UI
-refresh query cycles and asserts one authentication and no frame
-errors. **Do not use v0.1.0-alpha, v0.1.0-alpha.1, or
-v0.1.0-alpha.2; superseded by this release.** Run instructions (Arabic + English) are in `README-RUN.md`
-inside the zip: **console mode first, no install**.
+**Fix in alpha.4:** alpha.3 authenticated on a real Windows machine,
+then every refresh failed with `IPC write failed; closing connection
+error=frame of 5825029 bytes exceeds maximum 4194304 bytes`. The service
+sent each query response as one IPC frame, so a real machine's topology
+payload (all active processes and connections, with full records
+duplicated inside graph entity attributes) exceeded the 4 MiB frame cap;
+CI passed only because the runner has few processes. IPC protocol v2
+now splits logical responses into bounded chunk frames (4 MiB frame cap
+kept; 64 MiB assembled-response cap, both config-centralized and
+validated) and the desktop client assembles them. Topology entity
+attributes are summaries with full records carried once, topology is
+not truncated, and other list responses apply the query limit with
+honest total/returned/truncated metadata shown in the UI. The windows-CI
+smoke test seeds 2,500 synthetic processes and 2,500 connections plus
+large events/records so topology and timeline payloads exceed the old
+4 MiB cap, drives two full refresh cycles through the shipped desktop
+PipeClient, and asserts one authentication and no "exceeds maximum" or
+frame-error log lines. **Do not use v0.1.0-alpha.3 or earlier;
+superseded by this release.** Run instructions (Arabic + English) are
+in `README-RUN.md` inside the zip: **console mode first, no install**.
+Use the alpha.4 service and desktop together: protocol v2 intentionally
+rejects mixed alpha.3/alpha.4 pairs instead of mis-parsing chunked
+responses.
 
 ### Honest status
 

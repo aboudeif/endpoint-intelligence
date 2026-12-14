@@ -258,6 +258,15 @@ export default function App() {
     [lang, selected, connections, events],
   );
 
+  const resultsTruncated = Boolean(
+    topology?.truncated ||
+      files?.page?.truncated ||
+      registry?.page?.truncated ||
+      services?.page?.truncated ||
+      detections?.page?.truncated ||
+      investigations?.page?.truncated ||
+      policies?.page?.truncated,
+  );
   const counts = status?.counts ?? {
     running: processes.filter((p) => p.status.toLowerCase().includes('run')).length,
     suspended: processes.filter((p) => p.status.toLowerCase().includes('suspend')).length,
@@ -686,6 +695,11 @@ export default function App() {
           <button type="button" className="btn btn-small" onClick={() => void refresh(true)}>
             {t('refreshNow')}
           </button>
+        </div>
+      )}
+      {!unavailable && resultsTruncated && (
+        <div className="banner banner-warning" role="status">
+          {t('truncatedResults')}
         </div>
       )}
       {toast && (

@@ -136,3 +136,38 @@ digest. §6 compliance audit of changed files PASS (reconnect delays and
 refresh backoff centralized in configuration/constants; no unexplained
 magic numbers or hardcoded environment values).
 - **Open:** Abdullah re-download alpha.3 + real-Windows verification.
+
+
+## Alpha.4 fix — IPC response frame-size cap (2026-12-14)
+
+Abdullah's alpha.3 screenshot (2026-12-14 11:06 EET) showed successful
+authentication followed by repeated `IPC write failed; closing
+connection error=frame of 5825029 bytes exceeds maximum 4194304 bytes`
+warnings on every refresh. Diagnosis: `ipc_max_message_bytes` capped a
+whole logical response at 4 MiB. The topology query returned every
+active process and connection and duplicated each full record inside
+graph entity attributes as well as in the top-level arrays; several
+other list queries were also unbounded or weakly bounded. The windows-CI
+runner's small process set kept its payload below the cap, so the smoke
+test did not catch the real-machine failure.
+
+Fix: IPC protocol v2 separates the wire-frame bound from the
+assembled-response bound. Logical responses are split into bounded
+chunk frames (preferred 1 MiB payload per chunk, always within the
+configured 4 MiB default frame cap) with chunk index/count/total
+metadata; the desktop `PipeClient` validates and assembles them under a
+config-centralized 64 MiB assembled-response cap
+(`ipc_max_response_bytes`, validated, hard maximum 256 MiB). Mixed
+alpha.3/alpha.4 pairs fail the version handshake explicitly. Topology
+entity attributes are now summaries (full process/connection records are
+carried once), topology counts are reported with `truncated: false`,
+and files/registry/services/detections/investigations/policies/search/
+process-details/connections/timeline responses apply the query limit
+with honest total/returned/truncated or limit-reached metadata; the UI
+warns when a list reached the service limit. The windows-CI pipe smoke
+test seeds 2,500 synthetic processes, 2,500 connections, 600 large
+events, and 750 large records per record kind before starting the real
+service, asserts topology and timeline payloads exceed the old 4 MiB
+cap, drives two full refresh cycles through the shipped desktop client,
+and asserts exactly one authentication and no "exceeds maximum", IPC
+write-failure, frame-error, or broken-pipe log lines.

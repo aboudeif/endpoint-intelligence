@@ -137,12 +137,26 @@ fn entity_alive_at(entity: &Entity, timestamp_ms: i64) -> bool {
 }
 
 fn process_entity(process: &ProcessInstance) -> Entity {
+    // Summary attributes only: the topology payload also carries the full
+    // ProcessInstance records in `processes`. Embedding the full record in
+    // every entity duplicated the largest part of the response and helped
+    // push a real machine's topology over the alpha.3 frame cap.
     Entity::new(
         process.instance_id.clone(),
         entity_kinds::PROCESS_INSTANCE,
         process.name.clone(),
     )
-    .with_attributes(serde_json::to_value(process).unwrap_or(Value::Null))
+    .with_attributes(json!({
+        "instance_id": process.instance_id,
+        "pid": process.pid,
+        "parent_instance_id": process.parent_instance_id,
+        "name": process.name,
+        "status": process.status,
+        "started_at": process.started_at,
+        "exited_at": process.exited_at,
+        "cpu_percent": process.cpu_percent,
+        "memory_bytes": process.memory_bytes,
+    }))
 }
 
 fn endpoint_id(addr: &str, port: u16) -> String {
@@ -191,8 +205,19 @@ pub fn build_process_topology(
             ),
         };
         graph.add_entity(
-            Entity::new(connection.id.clone(), entity_kinds::CONNECTION, label)
-                .with_attributes(serde_json::to_value(connection).unwrap_or(Value::Null)),
+            Entity::new(connection.id.clone(), entity_kinds::CONNECTION, label).with_attributes(
+                // Summary only; full ConnectionRecord is in `connections`.
+                json!({
+                    "id": connection.id,
+                    "process_instance_id": connection.process_instance_id,
+                    "pid": connection.pid,
+                    "protocol": connection.protocol,
+                    "state": connection.state,
+                    "attribution": connection.attribution,
+                    "first_seen": connection.first_seen,
+                    "last_seen": connection.last_seen,
+                }),
+            ),
         );
 
         // Process -> connection edge, with honest attribution.

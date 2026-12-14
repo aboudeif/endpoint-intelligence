@@ -90,10 +90,27 @@ export interface ConnectionRecord {
   attribution?: string | null;
 }
 
+export interface PageMetadata {
+  total?: number;
+  returned: number;
+  limit: number;
+  truncated: boolean;
+  limit_reached?: boolean;
+}
+
 export interface TopologyPayload {
   processes: ProcessInstance[];
   connections: ConnectionRecord[];
-  generated_at: string;
+  entities?: LooseRecord[];
+  relationships?: LooseRecord[];
+  counts?: {
+    processes: number;
+    connections: number;
+    entities: number;
+    relationships: number;
+  };
+  truncated?: boolean;
+  generated_at: number | string;
 }
 
 export interface EventEnvelope {
@@ -120,10 +137,12 @@ export interface EventEnvelope {
 
 export interface TimelinePayload {
   events: EventEnvelope[];
+  page?: PageMetadata;
 }
 
 export interface ConnectionsPayload {
   connections: ConnectionRecord[];
+  page?: PageMetadata;
 }
 
 /** Loosely-typed records: the service owns these schemas; UI renders known keys. */
@@ -131,12 +150,15 @@ export type LooseRecord = Record<string, unknown>;
 
 export interface FilesPayload {
   activities: LooseRecord[];
+  page?: PageMetadata;
 }
 export interface RegistryPayload {
   changes: LooseRecord[];
+  page?: PageMetadata;
 }
 export interface ServicesPayload {
   services: LooseRecord[];
+  page?: PageMetadata;
 }
 
 export interface ResourcePoint {
@@ -152,9 +174,11 @@ export interface ResourcesPayload {
 
 export interface DetectionsPayload {
   detections: LooseRecord[];
+  page?: PageMetadata;
 }
 export interface InvestigationsPayload {
   investigations: LooseRecord[];
+  page?: PageMetadata;
 }
 
 export interface AiInsights {
@@ -170,6 +194,7 @@ export interface AiStatusPayload {
 
 export interface PoliciesPayload {
   policies: LooseRecord[];
+  page?: PageMetadata;
   control_enabled: boolean;
 }
 

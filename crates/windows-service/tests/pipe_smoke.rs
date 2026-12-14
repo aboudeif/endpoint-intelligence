@@ -11,16 +11,21 @@
 //! close surfaced server-side as ERROR_BROKEN_PIPE and overlapping
 //! refreshes became an authenticate/broken-pipe burst. The log
 //! assertions below (exactly one authentication, no frame errors)
-//! fail on that alpha.2 lifecycle.
+//! fail on that alpha.2 lifecycle. Alpha.3 then failed on Abdullah's real
+//! machine because its topology response was ~5.8 MiB against a 4 MiB
+//! single-frame cap; this test seeds synthetic data that forces assembled
+//! responses above that old cap through the same refresh cycle.
 #![cfg(windows)]
 
+use ei_common::{Attribution, ConnectionRecord, EventEnvelope, ProcessInstance};
 use ei_configuration::{
-    DEFAULT_IPC_MAX_MESSAGE_BYTES, DEFAULT_IPC_RECONNECT_INITIAL_DELAY_MS,
-    DEFAULT_IPC_RECONNECT_MAX_DELAY_MS,
+    DEFAULT_IPC_MAX_MESSAGE_BYTES, DEFAULT_IPC_MAX_RESPONSE_BYTES,
+    DEFAULT_IPC_RECONNECT_INITIAL_DELAY_MS, DEFAULT_IPC_RECONNECT_MAX_DELAY_MS,
 };
 use ei_ipc_server::{
     message_kinds, query_kinds, PipeClient, PipeClientSettings, QueryRequest, QueryResponse,
 };
+use ei_storage_sqlite::EventStore;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -28,6 +33,17 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 const STARTUP_RETRY_INTERVAL: Duration = Duration::from_millis(250);
 /// Matches the desktop shell's handshake client name.
 const DESKTOP_CLIENT_NAME: &str = "endpoint-intelligence-desktop";
+/// Synthetic rows seeded before service start. Counts/detail sizes are
+/// chosen so topology and timeline assembled payloads exceed the old
+/// 4 MiB single-frame cap even after entity-attribute trimming, while
+/// remaining far below the 64 MiB assembled-response cap.
+const SYNTHETIC_PROCESS_COUNT: usize = 2_500;
+const SYNTHETIC_CONNECTION_COUNT: usize = 2_500;
+const SYNTHETIC_EVENT_COUNT: usize = 600;
+const SYNTHETIC_RECORD_COUNT: usize = 750;
+const SYNTHETIC_PROCESS_DETAIL_BYTES: usize = 512;
+const SYNTHETIC_EVENT_DETAIL_BYTES: usize = 16_384;
+const SYNTHETIC_RECORD_DETAIL_BYTES: usize = 4_096;
 /// Query kinds one UI refresh issues after the status gate, in order.
 const REFRESH_QUERY_KINDS: &[&str] = &[
     query_kinds::TOPOLOGY,
@@ -88,6 +104,93 @@ fn payload(response: &QueryResponse) -> serde_json::Value {
     serde_json::from_str(&response.payload_json).expect("query payload JSON")
 }
 
+fn seed_large_dataset(database_path: &std::path::Path) {
+    let store = EventStore::open(database_path).expect("open synthetic store");
+    let detail = "x".repeat(SYNTHETIC_PROCESS_DETAIL_BYTES);
+    let event_detail = "y".repeat(SYNTHETIC_EVENT_DETAIL_BYTES);
+    let record_detail = "z".repeat(SYNTHETIC_RECORD_DETAIL_BYTES);
+    for index in 0..SYNTHETIC_PROCESS_COUNT {
+        let instance_id = format!("synthetic-process-{index}");
+        let mut process = ProcessInstance::new(
+            &instance_id,
+            100_000 + index as u32,
+            format!("synthetic-{index}.exe"),
+            1_700_000_000_000 + index as i64,
+        );
+        process.parent_instance_id = (index > 0).then(|| "synthetic-process-0".to_string());
+        process.parent_pid = (index > 0).then_some(100_000);
+        process.path = Some(format!(r"C:\Synthetic\{detail}\synthetic-{index}.exe"));
+        process.command_line = Some(format!("synthetic-{index}.exe {detail}"));
+        process.user = Some(r"SYNTHETIC\tester".to_string());
+        process.image_hash = Some(format!("sha256:{detail}"));
+        process.signer = Some("Synthetic Test Publisher".to_string());
+        store
+            .upsert_process_instance(&process)
+            .expect("seed synthetic process");
+    }
+    for index in 0..SYNTHETIC_CONNECTION_COUNT {
+        let mut connection = ConnectionRecord::new(
+            format!("synthetic-connection-{index}"),
+            "tcp",
+            "192.0.2.10",
+            10_000 + (index % 50_000) as u16,
+        );
+        connection.process_instance_id = Some(format!(
+            "synthetic-process-{}",
+            index % SYNTHETIC_PROCESS_COUNT
+        ));
+        connection.pid = Some(100_000 + (index % SYNTHETIC_PROCESS_COUNT) as u32);
+        connection.remote_addr = Some(format!("198.51.100.{}", index % 250 + 1));
+        connection.remote_port = Some(443);
+        connection.state = "established".to_string();
+        connection.first_seen = 1_700_000_100_000 + index as i64;
+        connection.last_seen = connection.first_seen + 1;
+        connection.attribution = Attribution::Exact;
+        store
+            .upsert_connection(&connection)
+            .expect("seed synthetic connection");
+    }
+    let events: Vec<EventEnvelope> = (0..SYNTHETIC_EVENT_COUNT)
+        .map(|index| {
+            let mut event = EventEnvelope::new(
+                "synthetic.large",
+                "synthetic",
+                "smoke-test",
+                "synthetic-host",
+                "process_instance",
+                format!("synthetic-process-{}", index % SYNTHETIC_PROCESS_COUNT),
+                serde_json::json!({"detail": event_detail, "index": index}),
+            );
+            event.event_id = format!("synthetic-event-{index}");
+            event.occurred_at = 1_700_000_200_000 + index as i64;
+            event.observed_at = event.occurred_at;
+            event.ingested_at = event.occurred_at;
+            event
+        })
+        .collect();
+    store.insert_events(&events).expect("seed synthetic events");
+    for kind in [
+        "file_activities",
+        "registry",
+        "detections",
+        "investigations",
+    ] {
+        for index in 0..SYNTHETIC_RECORD_COUNT {
+            store
+                .put_record(
+                    kind,
+                    &format!("synthetic-{kind}-{index}"),
+                    &serde_json::json!({
+                        "id": format!("synthetic-{kind}-{index}"),
+                        "detail": record_detail,
+                        "index": index,
+                    }),
+                )
+                .expect("seed synthetic record");
+        }
+    }
+}
+
 #[test]
 fn console_service_desktop_client_refresh_over_persistent_pipe() {
     let unique = format!(
@@ -101,6 +204,8 @@ fn console_service_desktop_client_refresh_over_persistent_pipe() {
     let pipe_name = format!(r"\\.\pipe\{unique}");
     let data_dir = std::env::temp_dir().join(&unique);
     std::fs::create_dir_all(&data_dir).expect("create temp data dir");
+    let database_path = data_dir.join("endpoint-intelligence.db");
+    seed_large_dataset(&database_path);
     let log_path = data_dir.join("service.log");
     let log_file = std::fs::File::create(&log_path).expect("create service log");
     let log_file_err = log_file.try_clone().expect("clone service log handle");
@@ -109,10 +214,7 @@ fn console_service_desktop_client_refresh_over_persistent_pipe() {
         .arg("console")
         .env("EI_PIPE_NAME", &pipe_name)
         .env("EI_DATA_DIR", &data_dir)
-        .env(
-            "EI_DATABASE_PATH",
-            data_dir.join("endpoint-intelligence.db"),
-        )
+        .env("EI_DATABASE_PATH", &database_path)
         .stdout(Stdio::from(log_file))
         .stderr(Stdio::from(log_file_err))
         .spawn()
@@ -125,6 +227,7 @@ fn console_service_desktop_client_refresh_over_persistent_pipe() {
         pipe_name: pipe_name.clone(),
         client_name: DESKTOP_CLIENT_NAME.to_string(),
         max_frame_bytes: DEFAULT_IPC_MAX_MESSAGE_BYTES,
+        max_response_bytes: DEFAULT_IPC_MAX_RESPONSE_BYTES,
         reconnect_initial_delay: Duration::from_millis(DEFAULT_IPC_RECONNECT_INITIAL_DELAY_MS),
         reconnect_max_delay: Duration::from_millis(DEFAULT_IPC_RECONNECT_MAX_DELAY_MS),
     });
@@ -177,6 +280,13 @@ fn console_service_desktop_client_refresh_over_persistent_pipe() {
     for cycle in 0..2 {
         for kind in REFRESH_QUERY_KINDS {
             let response = query(&mut client, &format!("smoke-{cycle}-{kind}"), kind);
+            if matches!(*kind, query_kinds::TOPOLOGY | query_kinds::TIMELINE) {
+                assert!(
+                    response.payload_json.len() > DEFAULT_IPC_MAX_MESSAGE_BYTES,
+                    "{kind} synthetic payload must exceed the old single-frame cap; got {} bytes",
+                    response.payload_json.len()
+                );
+            }
             if *kind == query_kinds::TOPOLOGY {
                 let topology = payload(&response);
                 let processes = topology
@@ -184,8 +294,15 @@ fn console_service_desktop_client_refresh_over_persistent_pipe() {
                     .and_then(serde_json::Value::as_array)
                     .expect("topology payload processes array");
                 assert!(
-                    !processes.is_empty(),
-                    "topology must contain real processes on the CI machine"
+                    processes.len() >= SYNTHETIC_PROCESS_COUNT,
+                    "topology must contain the synthetic processes; got {}",
+                    processes.len()
+                );
+                assert_eq!(topology["truncated"], false);
+                assert!(
+                    topology["counts"]["processes"].as_u64().unwrap_or(0)
+                        >= SYNTHETIC_PROCESS_COUNT as u64,
+                    "topology counts must report the complete process total"
                 );
                 process_instance_id = processes[0]
                     .get("instance_id")
@@ -231,5 +348,9 @@ fn console_service_desktop_client_refresh_over_persistent_pipe() {
     assert!(
         !log.contains("pipe has been ended") && !log.contains("-2147024787"),
         "broken-pipe burst must not recur; log:\n{log}"
+    );
+    assert!(
+        !log.contains("exceeds maximum") && !log.contains("IPC write failed"),
+        "large synthetic responses must be chunked, not rejected; log:\n{log}"
     );
 }
