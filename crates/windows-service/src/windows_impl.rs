@@ -77,8 +77,12 @@ impl Drop for PipeHandle {
 /// (0x8007006D -> 109 ERROR_BROKEN_PIPE). Passing the HRESULT itself to
 /// `io::Error::from_raw_os_error` produced the meaningless negative
 /// "os error -2147024787" in alpha.2 service logs.
+fn win32_code(e: &windows::core::Error) -> i32 {
+    e.code().0 & 0xffff
+}
+
 fn win32_io_error(e: windows::core::Error) -> std::io::Error {
-    std::io::Error::from_raw_os_error((e.code().0 & 0xffff) as i32)
+    std::io::Error::from_raw_os_error(win32_code(&e))
 }
 
 impl Read for PipeHandle {
@@ -96,8 +100,8 @@ impl Read for PipeHandle {
             // happens mid-frame. Alpha.2 logged every normal one-query
             // desktop connection as an "IPC frame error" WARN.
             Err(e)
-                if e.code() == ERROR_BROKEN_PIPE.to_hresult()
-                    || e.code() == ERROR_PIPE_NOT_CONNECTED.to_hresult() =>
+                if win32_code(&e) == ERROR_BROKEN_PIPE.0 as i32
+                    || win32_code(&e) == ERROR_PIPE_NOT_CONNECTED.0 as i32 =>
             {
                 Ok(0)
             }
