@@ -150,6 +150,12 @@ fn seed_large_dataset(database_path: &std::path::Path) {
             .upsert_connection(&connection)
             .expect("seed synthetic connection");
     }
+    // Recent timestamps: startup retention correctly prunes old events,
+    // so historical synthetic events would not reach the timeline query.
+    let event_base_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
     let events: Vec<EventEnvelope> = (0..SYNTHETIC_EVENT_COUNT)
         .map(|index| {
             let mut event = EventEnvelope::new(
@@ -162,7 +168,7 @@ fn seed_large_dataset(database_path: &std::path::Path) {
                 serde_json::json!({"detail": event_detail, "index": index}),
             );
             event.event_id = format!("synthetic-event-{index}");
-            event.occurred_at = 1_700_000_200_000 + index as i64;
+            event.occurred_at = event_base_ms - (SYNTHETIC_EVENT_COUNT - index) as i64 * 1_000;
             event.observed_at = event.occurred_at;
             event.ingested_at = event.occurred_at;
             event
