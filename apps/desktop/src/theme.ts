@@ -1,46 +1,36 @@
 /**
- * Theme tokens and layout metrics — the single source for colors/sizes.
+ * Theme tokens and graph geometry — the single source for colors/sizes.
  * CSS custom properties in styles.css mirror these values per theme;
- * canvas/SVG code reads the numeric layout constants from here.
+ * layout code reads the numeric geometry from here (§6).
  */
 export const COLORS = {
   accent: '#2563eb',
-  accentSoft: '#dbeafe',
   success: '#16a34a',
   warning: '#d97706',
   danger: '#dc2626',
   neutral: '#64748b',
-  sparkCpu: '#16a34a',
-  sparkMemory: '#9333ea',
-  sparkDisk: '#16a34a',
-  sparkNetwork: '#2563eb',
+  network: '#0891b2',
+  file: '#9333ea',
+  service: '#0f766e',
+  resource: '#d97706',
 } as const;
 
-/** Topology canvas geometry (CSS pixels, pre-zoom). */
+/** Graph canvas geometry (CSS pixels, pre-zoom, world coordinates). */
 export const LAYOUT = {
-  nodeWidth: 208,
-  nodeHeight: 92,
-  nodeGapX: 28,
-  nodeGapY: 64,
-  canvasPadding: 24,
-  sideCardWidth: 176,
-  sideCardHeight: 76,
-  sideCardGap: 18,
+  nodeWidth: 228,
+  nodeHeight: 148,
+  centerWidth: 272,
+  centerHeight: 176,
+  /** Distance from center to the first ring of neighbors. */
+  ringRadius: 360,
+  /** Extra radius per additional ring when a sector is crowded. */
+  ringGap: 210,
+  /** Minimum angular slot (radians) between neighbors in one sector. */
+  minAngleStep: 0.42,
   zoomMin: 0.25,
   zoomMax: 2,
   zoomStep: 0.15,
   zoomDefault: 1,
+  /** Padding kept around the fitted graph. */
+  fitPadding: 48,
 } as const;
-
-/** Risk-score thresholds for the AI Insights gauge. */
-export const RISK = {
-  mediumAt: 40,
-  highAt: 70,
-  max: 100,
-} as const;
-
-export function riskLevel(score: number): 'low' | 'medium' | 'high' {
-  if (score >= RISK.highAt) return 'high';
-  if (score >= RISK.mediumAt) return 'medium';
-  return 'low';
-}

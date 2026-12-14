@@ -5,6 +5,14 @@
 //! named constants in the sub-modules below instead of literals scattered
 //! across the codebase (Technical Requirements §6).
 
+pub mod graph;
+pub use graph::{
+    graph_ids, group_kinds, GraphEntity, GraphEntityKind, GraphNeighborhood,
+    GraphNeighborhoodRequest, GraphRelationship, GraphRelationshipKind, DEFAULT_GRAPH_DEPTH,
+    DEFAULT_GRAPH_NEIGHBORHOOD_LIMIT, DEVICE_CENTER_ALIAS, MAX_GRAPH_DEPTH,
+    MAX_GRAPH_NEIGHBORHOOD_LIMIT,
+};
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -91,6 +99,8 @@ pub mod event_types {
     pub const FILE_MODIFIED: &str = "file.modified";
     pub const FILE_DELETED: &str = "file.deleted";
     pub const FILE_RENAMED: &str = "file.renamed";
+    pub const FILE_METADATA_CHANGED: &str = "file.metadata_changed";
+    pub const FILE_INVENTORIED: &str = "file.inventoried";
     pub const REGISTRY_MODIFIED: &str = "registry.modified";
     pub const SERVICE_STATE_CHANGED: &str = "service.state_changed";
     pub const RESOURCE_SAMPLE: &str = "resource.sample";
@@ -121,6 +131,8 @@ pub mod entity_kinds {
     pub const NETWORK_ENDPOINT: &str = "network_endpoint";
     pub const DNS_OBSERVATION: &str = "dns_observation";
     pub const PACKET_OBSERVATION: &str = "packet_observation";
+    pub const RESOURCE: &str = "resource";
+    pub const GROUP: &str = "group";
     pub const EVENT: &str = "event";
     pub const DETECTION: &str = "detection";
     pub const INVESTIGATION: &str = "investigation";
@@ -150,6 +162,11 @@ pub mod relationship_kinds {
     pub const CONSUMES_RESOURCE: &str = "CONSUMES_RESOURCE";
     pub const OBSERVED_IN: &str = "OBSERVED_IN";
     pub const CORRELATED_WITH: &str = "CORRELATED_WITH";
+    /// Derived UI grouping only (device/group/process -> group/member).
+    /// Never an observed operating-system relationship.
+    pub const CONTAINS: &str = "CONTAINS";
+    /// Process instance hosting a service/driver, PID-supported only.
+    pub const HOSTS_SERVICE: &str = "HOSTS_SERVICE";
 }
 
 /// Process lifecycle statuses.
@@ -175,6 +192,8 @@ pub mod attribution_methods {
     pub const PID_TIME_OVERLAP: &str = "pid_time_overlap";
     pub const SNAPSHOT: &str = "snapshot";
     pub const CORRELATION: &str = "correlation";
+    pub const DERIVED_GROUPING: &str = "derived_grouping";
+    pub const PID_MATCH: &str = "pid_match";
     pub const UNKNOWN: &str = "unknown";
 }
 

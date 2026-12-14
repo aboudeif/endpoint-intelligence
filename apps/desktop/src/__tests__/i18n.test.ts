@@ -14,9 +14,10 @@ describe('i18n', () => {
     }
   });
 
-  it('translates and reports direction', () => {
-    expect(translate('en', 'navHome')).toBe('Home');
-    expect(translate('ar', 'navHome')).not.toBe('Home');
+  it('translates graph-first labels and reports direction', () => {
+    expect(translate('en', 'back')).toBe('Back');
+    expect(translate('ar', 'back')).not.toBe('Back');
+    expect(translate('en', 'aiHelp')).toBe('AI Help');
     expect(directionFor('ar')).toBe('rtl');
     expect(directionFor('en')).toBe('ltr');
   });

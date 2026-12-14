@@ -1,12 +1,23 @@
 /**
  * Defensive normalization for service payloads. TypeScript types describe
  * the contract, but a malformed/null field from a real machine must never
- * throw during render and blank the whole interface.
+ * throw during render and blank the whole interface (alpha.5 lesson).
+ * Numeric epoch-ms timestamps are the backend contract (alpha.6).
  */
-import type { ConnectionRecord, ProcessInstance } from './types';
+import { GRAPH_QUERY_LIMIT, SEARCH_RESULT_LIMIT } from './constants';
+import type {
+  AiStatusPayload,
+  EventEnvelope,
+  GraphEntity,
+  GraphNeighborhood,
+  GraphRelationship,
+  SearchPayload,
+  StatusPayload,
+  TimelinePayload,
+} from './types';
 
-function finiteNumber(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 }
 
 function optionalString(value: unknown): string | null {
@@ -17,242 +28,163 @@ function optionalNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-export function sanitizeProcesses(input: unknown): ProcessInstance[] {
-  if (!Array.isArray(input)) return [];
-  const seen = new Set<string>();
-  const processes: ProcessInstance[] = [];
-  for (const raw of input) {
-    if (!raw || typeof raw !== 'object') continue;
-    const record = raw as Record<string, unknown>;
-    const instanceId =
-      typeof record.instance_id === 'string' && record.instance_id.length > 0
-        ? record.instance_id
-        : null;
-    if (!instanceId || seen.has(instanceId)) continue;
-    seen.add(instanceId);
-    processes.push({
-      instance_id: instanceId,
-      pid: finiteNumber(record.pid),
-      parent_instance_id: optionalString(record.parent_instance_id),
-      parent_pid: optionalNumber(record.parent_pid),
-      name: optionalString(record.name) ?? instanceId,
-      path: optionalString(record.path),
-      command_line: optionalString(record.command_line),
-      user: optionalString(record.user),
-      session_id: optionalNumber(record.session_id),
-      integrity: optionalString(record.integrity),
-      architecture: optionalString(record.architecture),
-      image_hash: optionalString(record.image_hash),
-      signer: optionalString(record.signer),
-      started_at: timestampString(record.started_at),
-      exited_at: optionalString(record.exited_at),
-      cpu_percent: finiteNumber(record.cpu_percent),
-      memory_bytes: finiteNumber(record.memory_bytes),
-      disk_read_bps: finiteNumber(record.disk_read_bps),
-      disk_write_bps: finiteNumber(record.disk_write_bps),
-      net_rx_bps: finiteNumber(record.net_rx_bps),
-      net_tx_bps: finiteNumber(record.net_tx_bps),
-      thread_count: optionalNumber(record.thread_count),
-      status: optionalString(record.status) ?? 'unknown',
-    });
-  }
-  return processes;
-}
-
-export function sanitizeConnections(input: unknown): ConnectionRecord[] {
-  if (!Array.isArray(input)) return [];
-  const seen = new Set<string>();
-  const connections: ConnectionRecord[] = [];
-  for (const raw of input) {
-    if (!raw || typeof raw !== 'object') continue;
-    const record = raw as Record<string, unknown>;
-    const id =
-      typeof record.id === 'string' && record.id.length > 0 ? record.id : null;
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    connections.push({
-      id,
-      process_instance_id: optionalString(record.process_instance_id),
-      pid: optionalNumber(record.pid),
-      protocol: optionalString(record.protocol) ?? 'unknown',
-      local_addr: optionalString(record.local_addr) ?? '—',
-      local_port: finiteNumber(record.local_port),
-      remote_addr: optionalString(record.remote_addr) ?? '—',
-      remote_port: finiteNumber(record.remote_port),
-      state: optionalString(record.state) ?? 'unknown',
-      bytes_sent: finiteNumber(record.bytes_sent),
-      bytes_received: finiteNumber(record.bytes_received),
-      first_seen: optionalString(record.first_seen),
-      last_seen: optionalString(record.last_seen),
-      attribution: optionalString(record.attribution),
-    });
-  }
-  return connections;
-}
-
-import type {
-  AiStatusPayload,
-  DetectionsPayload,
-  EventEnvelope,
-  FilesPayload,
-  InvestigationsPayload,
-  LooseRecord,
-  PageMetadata,
-  PoliciesPayload,
-  RegistryPayload,
-  ResourcesPayload,
-  ServicesPayload,
-  StatusPayload,
-  TimelinePayload,
-} from './types';
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
-}
-
-function looseRecords(value: unknown): LooseRecord[] {
-  return Array.isArray(value)
-    ? value.filter(
-        (item): item is LooseRecord => Boolean(item) && typeof item === 'object',
-      )
-    : [];
-}
-
-function timestampString(value: unknown): string | null {
-  if (typeof value === 'string' && value.length > 0) return value;
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+function epochMs(value: unknown): number | null {
+  const numeric = optionalNumber(value);
+  if (numeric != null) return numeric;
+  if (typeof value === 'string' && value.length > 0) {
+    const parsed = Date.parse(value);
+    return Number.isNaN(parsed) ? null : parsed;
   }
   return null;
 }
 
-function pageMetadata(value: unknown): PageMetadata | undefined {
-  const page = asRecord(value);
-  if (typeof page.returned !== 'number' || typeof page.limit !== 'number') return undefined;
+export function normalizeEntity(input: unknown): GraphEntity | null {
+  const raw = asRecord(input);
+  const id = optionalString(raw.id);
+  if (!id) return null;
   return {
-    total: optionalNumber(page.total) ?? undefined,
-    returned: page.returned,
-    limit: page.limit,
-    truncated: page.truncated === true,
-    limit_reached: page.limit_reached === true,
+    id,
+    kind: optionalString(raw.kind) ?? 'event',
+    label: optionalString(raw.label) ?? id,
+    attributes: asRecord(raw.attributes),
+    status: optionalString(raw.status),
+    attribution: optionalString(raw.attribution),
+    confidence: optionalNumber(raw.confidence),
+    is_group: raw.is_group === true,
+    member_count: optionalNumber(raw.member_count),
+  };
+}
+
+export function normalizeRelationship(input: unknown): GraphRelationship | null {
+  const raw = asRecord(input);
+  const id = optionalString(raw.id);
+  const from = optionalString(raw.from);
+  const to = optionalString(raw.to);
+  if (!id || !from || !to) return null;
+  return {
+    id,
+    from,
+    to,
+    kind: optionalString(raw.kind) ?? 'CORRELATED_WITH',
+    valid_from: epochMs(raw.valid_from),
+    valid_to: epochMs(raw.valid_to),
+    observed_at: epochMs(raw.observed_at),
+    confidence: optionalNumber(raw.confidence),
+    attribution_method: optionalString(raw.attribution_method),
+    source_event_id: optionalString(raw.source_event_id),
   };
 }
 
 /**
- * Service/frontend contract adapters. The service payloads are the wire
- * contract; these functions translate their actual field names into the
- * UI shapes and guarantee every array/object the render path dereferences.
- * Alpha.4 crashed white on first refresh because files/registry used
- * `records` (UI expected activities/changes), resources had no `series`,
- * and AI status was flat (UI expected local/cloud objects).
+ * Validates a graph_neighborhood payload. Returns null when the center
+ * is missing/malformed so the caller shows an error state instead of
+ * an empty-but-successful graph. Entities are deduplicated and bounded
+ * to the query limit even if the service misbehaves.
  */
+export function normalizeGraphNeighborhood(input: unknown): GraphNeighborhood | null {
+  const raw = asRecord(input);
+  const center = normalizeEntity(raw.center);
+  if (!center) return null;
+  const seen = new Set<string>([center.id]);
+  const entities: GraphEntity[] = [];
+  if (Array.isArray(raw.entities)) {
+    for (const item of raw.entities) {
+      const entity = normalizeEntity(item);
+      if (!entity || seen.has(entity.id)) continue;
+      seen.add(entity.id);
+      entities.push(entity);
+      if (entities.length >= GRAPH_QUERY_LIMIT) break;
+    }
+  }
+  const relationships: GraphRelationship[] = [];
+  const relSeen = new Set<string>();
+  if (Array.isArray(raw.relationships)) {
+    for (const item of raw.relationships) {
+      const rel = normalizeRelationship(item);
+      if (!rel || relSeen.has(rel.id)) continue;
+      if (!seen.has(rel.from) || !seen.has(rel.to)) continue;
+      relSeen.add(rel.id);
+      relationships.push(rel);
+    }
+  }
+  const counts: Record<string, number> = {};
+  for (const [key, value] of Object.entries(asRecord(raw.counts))) {
+    const numeric = optionalNumber(value);
+    if (numeric != null) counts[key] = numeric;
+  }
+  return {
+    center,
+    entities,
+    relationships,
+    counts,
+    truncated: raw.truncated === true,
+    generated_at: epochMs(raw.generated_at) ?? 0,
+    depth: optionalNumber(raw.depth) ?? 1,
+    at_ms: epochMs(raw.at_ms),
+    limit: optionalNumber(raw.limit) ?? GRAPH_QUERY_LIMIT,
+  };
+}
+
+export function normalizeEvent(input: unknown): EventEnvelope | null {
+  const raw = asRecord(input);
+  const eventId = optionalString(raw.event_id);
+  const eventType = optionalString(raw.event_type);
+  const occurred = epochMs(raw.occurred_at_ms ?? raw.occurred_at);
+  if (!eventId || !eventType || occurred == null) return null;
+  return {
+    event_id: eventId,
+    event_type: eventType,
+    occurred_at_ms: occurred,
+    entity_type: optionalString(raw.entity_type),
+    entity_id: optionalString(raw.entity_id),
+    process_instance_id: optionalString(raw.process_instance_id),
+    attribution: optionalString(raw.attribution),
+    confidence: optionalNumber(raw.confidence),
+    is_estimated: raw.is_estimated === true,
+    payload: asRecord(raw.payload),
+  };
+}
+
+export function normalizeEvents(input: unknown): EventEnvelope[] {
+  if (!Array.isArray(input)) return [];
+  const events: EventEnvelope[] = [];
+  for (const item of input) {
+    const event = normalizeEvent(item);
+    if (event) events.push(event);
+  }
+  return events;
+}
+
+export function normalizeTimelinePayload(input: unknown): TimelinePayload {
+  const raw = asRecord(input);
+  const page = asRecord(raw.page);
+  return {
+    events: normalizeEvents(raw.events),
+    limit_reached: page.limit_reached === true || page.truncated === true,
+  };
+}
+
 export function normalizeStatusPayload(input: unknown): StatusPayload {
   const raw = asRecord(input);
-  const counts = asRecord(raw.counts);
-  const hasCounts = ['running', 'suspended', 'exited', 'connections', 'events'].some(
-    (key) => typeof counts[key] === 'number',
-  );
+  const collectors = Array.isArray(raw.collectors)
+    ? raw.collectors.map((item) => {
+        const collector = asRecord(item);
+        return {
+          name:
+            optionalString(collector.name) ??
+            optionalString(collector.collector_id) ??
+            'collector',
+          status: optionalString(collector.status) ?? 'unknown',
+          detail: optionalString(collector.detail) ?? optionalString(collector.message),
+        };
+      })
+    : [];
   return {
-    connected: raw.connected !== false,
     host_id: optionalString(raw.host_id) ?? '',
-    hostname: optionalString(raw.hostname) ?? optionalString(raw.host_id) ?? '',
     profile: optionalString(raw.profile) ?? 'standard',
-    collectors: looseRecords(raw.collectors).map((collector) => ({
-      name: optionalString(collector.name) ?? optionalString(collector.collector_id) ?? 'collector',
-      status: optionalString(collector.status) ?? 'unknown',
-      detail: optionalString(collector.detail),
-      last_event_at: optionalString(collector.last_event_at),
-    })),
-    counts: hasCounts
-      ? {
-          running: finiteNumber(counts.running),
-          suspended: finiteNumber(counts.suspended),
-          exited: finiteNumber(counts.exited),
-          connections: finiteNumber(counts.connections),
-          events: finiteNumber(counts.events),
-        }
-      : undefined,
-  };
-}
-
-export function normalizeFilesPayload(input: unknown): FilesPayload {
-  const raw = asRecord(input);
-  return {
-    activities: looseRecords(raw.activities ?? raw.records ?? raw.events),
-    page: pageMetadata(raw.page),
-  };
-}
-
-export function normalizeRegistryPayload(input: unknown): RegistryPayload {
-  const raw = asRecord(input);
-  return {
-    changes: looseRecords(raw.changes ?? raw.records),
-    page: pageMetadata(raw.page),
-  };
-}
-
-export function normalizeServicesPayload(input: unknown): ServicesPayload {
-  const raw = asRecord(input);
-  return { services: looseRecords(raw.services), page: pageMetadata(raw.page) };
-}
-
-export function normalizeDetectionsPayload(input: unknown): DetectionsPayload {
-  const raw = asRecord(input);
-  return { detections: looseRecords(raw.detections), page: pageMetadata(raw.page) };
-}
-
-export function normalizeInvestigationsPayload(input: unknown): InvestigationsPayload {
-  const raw = asRecord(input);
-  return {
-    investigations: looseRecords(raw.investigations),
-    page: pageMetadata(raw.page),
-  };
-}
-
-export function normalizePoliciesPayload(input: unknown): PoliciesPayload {
-  const raw = asRecord(input);
-  return {
-    policies: looseRecords(raw.policies),
-    page: pageMetadata(raw.page),
     control_enabled: raw.control_enabled === true,
-  };
-}
-
-export function normalizeResourcesPayload(input: unknown): ResourcesPayload {
-  const raw = asRecord(input);
-  if (Array.isArray(raw.series)) {
-    return {
-      series: raw.series
-        .filter((point): point is Record<string, unknown> =>
-          Boolean(point) && typeof point === 'object',
-        )
-        .map((point) => ({
-          t: optionalString(point.t) ?? new Date().toISOString(),
-          cpu: finiteNumber(point.cpu),
-          memory: finiteNumber(point.memory),
-          disk: finiteNumber(point.disk),
-          network: finiteNumber(point.network),
-        })),
-    };
-  }
-  const topProcesses = sanitizeProcesses(raw.top_processes);
-  return {
-    series: [
-      {
-        t: new Date().toISOString(),
-        cpu: finiteNumber(raw.total_cpu_percent),
-        memory: finiteNumber(raw.total_memory_bytes),
-        disk: topProcesses.reduce(
-          (sum, proc) => sum + proc.disk_read_bps + proc.disk_write_bps,
-          0,
-        ),
-        network: topProcesses.reduce(
-          (sum, proc) => sum + proc.net_rx_bps + proc.net_tx_bps,
-          0,
-        ),
-      },
-    ],
+    collectors,
+    event_count: optionalNumber(raw.event_count),
   };
 }
 
@@ -260,68 +192,55 @@ export function normalizeAiStatusPayload(input: unknown): AiStatusPayload {
   const raw = asRecord(input);
   const local = asRecord(raw.local);
   const cloud = asRecord(raw.cloud);
-  const insights = asRecord(raw.insights);
-  const localEndpoint = optionalString(local.endpoint) ?? optionalString(raw.local_endpoint) ?? '';
-  const cloudEnabled = cloud.enabled === true || raw.cloud_enabled === true;
   return {
-    local: {
-      endpoint: localEndpoint,
-      available: local.available === true,
-      model: optionalString(local.model),
-    },
-    cloud: {
-      enabled: cloudEnabled,
-      available:
-        cloud.available === true ||
-        (cloudEnabled && raw.cloud_endpoint_configured === true),
-    },
-    insights:
-      Object.keys(insights).length === 0
-        ? null
-        : {
-            risk_score: finiteNumber(insights.risk_score),
-            summary: optionalString(insights.summary) ?? '',
-            findings: Array.isArray(insights.findings)
-              ? insights.findings.filter(
-                  (finding): finding is string => typeof finding === 'string',
-                )
-              : [],
-          },
+    local_endpoint: optionalString(raw.local_endpoint) ?? optionalString(local.endpoint) ?? '',
+    cloud_enabled: raw.cloud_enabled === true || cloud.enabled === true,
+    cloud_endpoint_configured:
+      raw.cloud_endpoint_configured === true || cloud.available === true,
   };
 }
 
-export function normalizeTimelinePayload(input: unknown): TimelinePayload {
+/**
+ * Backend search returns processes + events. Results navigate into the
+ * graph: a process centers its instance graph; an event centers its
+ * entity/process graph when attribution exists.
+ */
+export function normalizeSearchPayload(input: unknown): SearchPayload {
   const raw = asRecord(input);
-  const events: EventEnvelope[] = [];
-  if (Array.isArray(raw.events)) {
-    for (const item of raw.events) {
-      const event = asRecord(item);
-      const eventId = optionalString(event.event_id);
-      const eventType = optionalString(event.event_type);
-      const occurredAt = timestampString(event.occurred_at);
-      if (!eventId || !eventType || !occurredAt) continue;
-      events.push({
-        schema_version: optionalString(event.schema_version) ?? '',
-        event_id: eventId,
-        event_type: eventType,
-        occurred_at: occurredAt,
-        observed_at: timestampString(event.observed_at),
-        ingested_at: timestampString(event.ingested_at),
-        source_id: optionalString(event.source_id),
-        provider: optionalString(event.provider),
-        host_id: optionalString(event.host_id),
-        entity_type: optionalString(event.entity_type),
-        entity_id: optionalString(event.entity_id),
-        process_instance_id: optionalString(event.process_instance_id),
-        correlation_id: optionalString(event.correlation_id),
-        causation_id: optionalString(event.causation_id),
-        attribution: optionalString(event.attribution),
-        confidence: optionalNumber(event.confidence),
-        is_estimated: event.is_estimated === true,
-        payload: asRecord(event.payload),
-        raw_evidence_reference: optionalString(event.raw_evidence_reference),
+  const results: SearchPayload['results'] = [];
+  if (Array.isArray(raw.processes)) {
+    for (const item of raw.processes) {
+      const proc = asRecord(item);
+      const id = optionalString(proc.instance_id);
+      if (!id) continue;
+      const pid = optionalNumber(proc.pid);
+      results.push({
+        entityId: id,
+        kind: 'process_instance',
+        label: optionalString(proc.name) ?? id,
+        detail: pid != null ? `PID ${pid}` : '',
       });
     }
   }
-  return { events, page: pageMetadata(raw.page) };
+  if (Array.isArray(raw.events)) {
+    for (const item of normalizeEvents(raw.events)) {
+      const target = item.process_instance_id ?? item.entity_id;
+      if (!target) continue;
+      results.push({
+        entityId: target,
+        kind: 'event',
+        label: item.event_type,
+        detail: item.event_id,
+      });
+    }
+  }
+  const processesPage = asRecord(raw.processes_page);
+  const eventsPage = asRecord(raw.events_page);
+  return {
+    results: results.slice(0, SEARCH_RESULT_LIMIT),
+    truncated:
+      processesPage.truncated === true ||
+      eventsPage.truncated === true ||
+      results.length > SEARCH_RESULT_LIMIT,
+  };
 }

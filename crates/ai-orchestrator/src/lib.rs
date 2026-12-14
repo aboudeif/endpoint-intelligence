@@ -1123,6 +1123,7 @@ impl<'a> ToolRegistry<'a> {
                     .unwrap_or(self.config.max_context_evidence)
                     .min(MAX_QUERY_LIMIT),
             ),
+            ..Default::default()
         };
         let events = self.store.query_events(&filter)?;
         // Optional free-text narrowing over payloads, applied after the

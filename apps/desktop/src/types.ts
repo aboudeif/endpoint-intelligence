@@ -1,23 +1,118 @@
 /**
- * JSON data shapes returned by the service through the Tauri `query` command.
- * These mirror the service contract; fields the service may omit are optional
- * and the UI renders an explicit "not collected" state for them.
+ * Typed graph contracts mirroring the backend `graph_neighborhood`
+ * payload (contracts/json-schema/query-payloads.md). Field names are
+ * snake_case exactly as the service serializes them. No loose records
+ * for core graph data; unknown values stay null and render as unknown.
  */
+
+export type GraphEntityKind =
+  | 'host'
+  | 'process_instance'
+  | 'executable'
+  | 'thread'
+  | 'module'
+  | 'handle'
+  | 'memory_region'
+  | 'file'
+  | 'registry_key'
+  | 'service'
+  | 'driver'
+  | 'device'
+  | 'network_interface'
+  | 'socket'
+  | 'connection'
+  | 'network_flow'
+  | 'dns_observation'
+  | 'network_endpoint'
+  | 'packet_observation'
+  | 'resource'
+  | 'event'
+  | 'group'
+  | 'detection'
+  | 'investigation'
+  | 'policy'
+  | 'evidence'
+  | 'collector';
+
+export type GraphRelationshipKind =
+  | 'PARENT_OF'
+  | 'CREATED_BY'
+  | 'CHILD_OF'
+  | 'RUNS_AS'
+  | 'CONNECTS_TO'
+  | 'READS_FILE'
+  | 'WRITES_FILE'
+  | 'MODIFIES_REGISTRY'
+  | 'LOADS_MODULE'
+  | 'OWNS_HANDLE'
+  | 'BINDS_SOCKET'
+  | 'LISTENS_ON'
+  | 'SENDS_TO'
+  | 'RECEIVES_FROM'
+  | 'USES_SERVICE'
+  | 'HOSTS_SERVICE'
+  | 'DEPENDS_ON'
+  | 'CONSUMES_RESOURCE'
+  | 'OBSERVED_IN'
+  | 'CORRELATED_WITH'
+  | 'CONTAINS';
+
+export interface GraphEntity {
+  id: string;
+  kind: GraphEntityKind | string;
+  label: string;
+  attributes: Record<string, unknown>;
+  status: string | null;
+  attribution: string | null;
+  confidence: number | null;
+  is_group: boolean;
+  member_count: number | null;
+}
+
+export interface GraphRelationship {
+  id: string;
+  from: string;
+  to: string;
+  kind: GraphRelationshipKind | string;
+  valid_from: number | null;
+  valid_to: number | null;
+  observed_at: number | null;
+  confidence: number | null;
+  attribution_method: string | null;
+  source_event_id: string | null;
+}
+
+export interface GraphNeighborhood {
+  center: GraphEntity;
+  entities: GraphEntity[];
+  relationships: GraphRelationship[];
+  counts: Record<string, number>;
+  truncated: boolean;
+  generated_at: number;
+  depth: number;
+  at_ms: number | null;
+  limit: number;
+}
+
+export interface GraphNeighborhoodRequest {
+  center_entity_id: string;
+  depth: number;
+  relationship_kinds: string[];
+  entity_kinds: string[];
+  at_ms: number | null;
+  limit: number;
+}
+
+export interface GraphFilters {
+  relationshipKinds: string[];
+  entityKinds: string[];
+}
 
 export type QueryKind =
   | 'status'
-  | 'topology'
-  | 'process_details'
+  | 'graph_neighborhood'
   | 'timeline'
-  | 'connections'
-  | 'files'
-  | 'registry'
-  | 'services'
-  | 'resources'
-  | 'detections'
-  | 'investigations'
   | 'ai_status'
-  | 'policies'
   | 'search'
   | 'ai_ask';
 
@@ -28,194 +123,71 @@ export type QueryResult<T> =
 export interface CollectorHealth {
   name: string;
   status: string;
-  detail?: string | null;
-  last_event_at?: string | null;
+  detail: string | null;
 }
 
 export interface StatusPayload {
-  connected: boolean;
   host_id: string;
-  hostname: string;
   profile: string;
+  control_enabled: boolean;
   collectors: CollectorHealth[];
-  counts?: {
-    running: number;
-    suspended: number;
-    exited: number;
-    connections: number;
-    events: number;
-  };
-}
-
-export interface ProcessInstance {
-  instance_id: string;
-  pid: number;
-  parent_instance_id?: string | null;
-  parent_pid?: number | null;
-  name: string;
-  path?: string | null;
-  command_line?: string | null;
-  user?: string | null;
-  session_id?: number | null;
-  integrity?: string | null;
-  architecture?: string | null;
-  image_hash?: string | null;
-  signer?: string | null;
-  started_at?: string | null;
-  exited_at?: string | null;
-  cpu_percent: number;
-  memory_bytes: number;
-  disk_read_bps: number;
-  disk_write_bps: number;
-  net_rx_bps: number;
-  net_tx_bps: number;
-  thread_count?: number | null;
-  status: string;
-}
-
-export interface ConnectionRecord {
-  id: string;
-  process_instance_id?: string | null;
-  pid?: number | null;
-  protocol: string;
-  local_addr: string;
-  local_port: number;
-  remote_addr: string;
-  remote_port: number;
-  state: string;
-  bytes_sent: number;
-  bytes_received: number;
-  first_seen?: string | null;
-  last_seen?: string | null;
-  attribution?: string | null;
-}
-
-export interface PageMetadata {
-  total?: number;
-  returned: number;
-  limit: number;
-  truncated: boolean;
-  limit_reached?: boolean;
-}
-
-export interface TopologyPayload {
-  processes: ProcessInstance[];
-  connections: ConnectionRecord[];
-  entities?: LooseRecord[];
-  relationships?: LooseRecord[];
-  counts?: {
-    processes: number;
-    connections: number;
-    entities: number;
-    relationships: number;
-  };
-  truncated?: boolean;
-  generated_at: number | string;
+  event_count: number | null;
 }
 
 export interface EventEnvelope {
-  schema_version: string;
   event_id: string;
   event_type: string;
-  occurred_at: string;
-  observed_at?: string | null;
-  ingested_at?: string | null;
-  source_id?: string | null;
-  provider?: string | null;
-  host_id?: string | null;
-  entity_type?: string | null;
-  entity_id?: string | null;
-  process_instance_id?: string | null;
-  correlation_id?: string | null;
-  causation_id?: string | null;
-  attribution?: string | null;
-  confidence?: number | null;
-  is_estimated?: boolean;
+  /** Epoch milliseconds (backend contract). */
+  occurred_at_ms: number;
+  entity_type: string | null;
+  entity_id: string | null;
+  process_instance_id: string | null;
+  attribution: string | null;
+  confidence: number | null;
+  is_estimated: boolean;
   payload: Record<string, unknown>;
-  raw_evidence_reference?: string | null;
 }
 
 export interface TimelinePayload {
   events: EventEnvelope[];
-  page?: PageMetadata;
+  limit_reached: boolean;
 }
 
-export interface ConnectionsPayload {
-  connections: ConnectionRecord[];
-  page?: PageMetadata;
+export interface SubscribeBatch {
+  events: EventEnvelope[];
+  /** Cursor to pass on the next subscribe call (last event id seen). */
+  cursor: string;
+  /** True when the replay batch filled the bound; call again promptly. */
+  more: boolean;
 }
 
-/** Loosely-typed records: the service owns these schemas; UI renders known keys. */
-export type LooseRecord = Record<string, unknown>;
-
-export interface FilesPayload {
-  activities: LooseRecord[];
-  page?: PageMetadata;
-}
-export interface RegistryPayload {
-  changes: LooseRecord[];
-  page?: PageMetadata;
-}
-export interface ServicesPayload {
-  services: LooseRecord[];
-  page?: PageMetadata;
-}
-
-export interface ResourcePoint {
-  t: string;
-  cpu: number;
-  memory: number;
-  disk: number;
-  network: number;
-}
-export interface ResourcesPayload {
-  series: ResourcePoint[];
-}
-
-export interface DetectionsPayload {
-  detections: LooseRecord[];
-  page?: PageMetadata;
-}
-export interface InvestigationsPayload {
-  investigations: LooseRecord[];
-  page?: PageMetadata;
-}
-
-export interface AiInsights {
-  risk_score: number;
-  summary: string;
-  findings: string[];
-}
-export interface AiStatusPayload {
-  local: { endpoint: string; available: boolean; model?: string | null };
-  cloud: { enabled: boolean; available: boolean };
-  insights?: AiInsights | null;
-}
-
-export interface PoliciesPayload {
-  policies: LooseRecord[];
-  page?: PageMetadata;
-  control_enabled: boolean;
-}
-
-export interface ProcessDetailsPayload {
-  process?: ProcessInstance;
-  modules?: LooseRecord[] | null;
-  threads?: LooseRecord[] | null;
-  [key: string]: unknown;
+export interface SearchResultItem {
+  entityId: string;
+  kind: string;
+  label: string;
+  detail: string;
 }
 
 export interface SearchPayload {
-  results: LooseRecord[];
+  results: SearchResultItem[];
+  truncated: boolean;
+}
+
+export interface AiStatusPayload {
+  local_endpoint: string;
+  cloud_enabled: boolean;
+  cloud_endpoint_configured: boolean;
 }
 
 export interface AiAskPayload {
   answer: string;
   model?: string | null;
+  [key: string]: unknown;
 }
 
 export interface ControlResult {
   ok: boolean;
   message?: string;
+  error?: string;
   [key: string]: unknown;
 }

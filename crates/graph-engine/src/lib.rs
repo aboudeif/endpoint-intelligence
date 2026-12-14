@@ -6,9 +6,12 @@
 //! and every relationship carries confidence + attribution method so
 //! inferred edges are never rendered as observed facts (§2.4).
 
+pub mod neighborhood;
+pub use neighborhood::GraphError;
+
 use ei_common::{
-    attribution_methods, entity_kinds, relationship_kinds, Attribution, ConnectionRecord, Entity,
-    ProcessInstance, Relationship, CONFIDENCE_EXACT, CONFIDENCE_INFERRED,
+    attribution_methods, entity_kinds, graph_ids, group_kinds, relationship_kinds, Attribution,
+    ConnectionRecord, Entity, ProcessInstance, Relationship, CONFIDENCE_EXACT, CONFIDENCE_INFERRED,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -113,7 +116,46 @@ impl GraphModel {
                 out.add_relationship(rel.clone());
             }
         }
+        out.refresh_group_counts(true);
         out
+    }
+
+    /// Recomputes every group entity's `member_count` from its live
+    /// `CONTAINS` edges. With `drop_empty_scoped`, entity-scoped groups
+    /// with no members at this instant are removed with their edges;
+    /// device groups stay so the root graph shape is stable.
+    fn refresh_group_counts(&mut self, drop_empty_scoped: bool) {
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        for rel in &self.relationships {
+            if rel.kind == relationship_kinds::CONTAINS
+                && self.entities.contains_key(&rel.to)
+                && self
+                    .entities
+                    .get(&rel.from)
+                    .is_some_and(|e| e.kind == entity_kinds::GROUP)
+            {
+                *counts.entry(rel.from.clone()).or_default() += 1;
+            }
+        }
+        let mut drop_ids: Vec<String> = Vec::new();
+        for entity in self.entities.values_mut() {
+            if entity.kind != entity_kinds::GROUP {
+                continue;
+            }
+            let count = counts.get(&entity.id).copied().unwrap_or(0);
+            if let Value::Object(map) = &mut entity.attributes {
+                map.insert("member_count".into(), json!(count));
+                let scoped = map.get("scope_entity_id").is_some_and(|v| !v.is_null());
+                if drop_empty_scoped && scoped && count == 0 {
+                    drop_ids.push(entity.id.clone());
+                }
+            }
+        }
+        if !drop_ids.is_empty() {
+            self.entities.retain(|id, _| !drop_ids.contains(id));
+            self.relationships
+                .retain(|r| !drop_ids.contains(&r.from) && !drop_ids.contains(&r.to));
+        }
     }
 
     /// Wire shape consumed by the frontend topology query:
@@ -128,12 +170,27 @@ impl GraphModel {
 }
 
 fn entity_alive_at(entity: &Entity, timestamp_ms: i64) -> bool {
-    if entity.kind != entity_kinds::PROCESS_INSTANCE {
-        return true;
+    let attr = |key: &str| entity.attributes.get(key).and_then(Value::as_i64);
+    match entity.kind.as_str() {
+        entity_kinds::PROCESS_INSTANCE => {
+            attr("started_at").is_none_or(|s| timestamp_ms >= s)
+                && attr("exited_at").is_none_or(|e| timestamp_ms <= e)
+        }
+        // A connection existed only inside its observed window.
+        entity_kinds::CONNECTION => {
+            attr("first_seen").is_none_or(|s| timestamp_ms >= s)
+                && attr("last_seen").is_none_or(|e| timestamp_ms <= e)
+        }
+        // A file is known from its first observed activity onward;
+        // deletion is an activity, not proof of absence afterwards.
+        entity_kinds::FILE => attr("first_observed_at_ms").is_none_or(|s| timestamp_ms >= s),
+        // Service inventory and resource values are current snapshots:
+        // presenting them at a past instant would fabricate history.
+        entity_kinds::SERVICE | entity_kinds::DRIVER | entity_kinds::RESOURCE => {
+            attr("observed_at_ms").is_none_or(|s| timestamp_ms >= s)
+        }
+        _ => true,
     }
-    let started = entity.attributes.get("started_at").and_then(Value::as_i64);
-    let exited = entity.attributes.get("exited_at").and_then(Value::as_i64);
-    started.is_none_or(|s| timestamp_ms >= s) && exited.is_none_or(|e| timestamp_ms <= e)
 }
 
 fn process_entity(process: &ProcessInstance) -> Entity {
@@ -156,6 +213,14 @@ fn process_entity(process: &ProcessInstance) -> Entity {
         "exited_at": process.exited_at,
         "cpu_percent": process.cpu_percent,
         "memory_bytes": process.memory_bytes,
+        // Graph-first node cards show disk/network/thread values directly
+        // on the process node (plan §5.1); numeric summaries only, the
+        // full record still travels in topology `processes`.
+        "disk_read_bps": process.disk_read_bps,
+        "disk_write_bps": process.disk_write_bps,
+        "net_rx_bps": process.net_rx_bps,
+        "net_tx_bps": process.net_tx_bps,
+        "thread_count": process.thread_count,
     }))
 }
 
@@ -172,7 +237,18 @@ pub fn build_process_topology(
     processes: &[ProcessInstance],
     connections: &[ConnectionRecord],
 ) -> GraphModel {
+    build_base_topology(processes, connections).0
+}
+
+/// Base topology plus the resolved connection-owner map (connection id
+/// -> process instance id) the endpoint graph needs for scoped network
+/// groups. Ownership follows the same attribution rules as the edges.
+fn build_base_topology(
+    processes: &[ProcessInstance],
+    connections: &[ConnectionRecord],
+) -> (GraphModel, BTreeMap<String, String>) {
     let mut graph = GraphModel::new();
+    let mut connection_owners: BTreeMap<String, String> = BTreeMap::new();
     let known: std::collections::HashSet<&str> =
         processes.iter().map(|p| p.instance_id.as_str()).collect();
 
@@ -213,6 +289,13 @@ pub fn build_process_topology(
                     "pid": connection.pid,
                     "protocol": connection.protocol,
                     "state": connection.state,
+                    "status": connection.state,
+                    "local_addr": connection.local_addr,
+                    "local_port": connection.local_port,
+                    "remote_addr": connection.remote_addr,
+                    "remote_port": connection.remote_port,
+                    "bytes_sent": connection.bytes_sent,
+                    "bytes_received": connection.bytes_received,
                     "attribution": connection.attribution,
                     "first_seen": connection.first_seen,
                     "last_seen": connection.last_seen,
@@ -251,6 +334,7 @@ pub fn build_process_topology(
             },
         };
         if let Some(owner) = owner {
+            connection_owners.insert(connection.id.clone(), owner.clone());
             let mut rel = Relationship::new(
                 owner.clone(),
                 connection.id.clone(),
@@ -268,14 +352,44 @@ pub fn build_process_topology(
         // Connection -> remote endpoint edge.
         if let (Some(addr), Some(port)) = (&connection.remote_addr, connection.remote_port) {
             let id = endpoint_id(addr, port);
-            graph.add_entity(
-                Entity::new(
-                    id.clone(),
-                    entity_kinds::NETWORK_ENDPOINT,
-                    format!("{addr}:{port}"),
-                )
-                .with_attributes(json!({ "address": addr, "port": port })),
-            );
+            // Merge repeat sightings of one endpoint: protocols and the
+            // connection count accumulate instead of last-write-wins.
+            // No DNS hostname is invented from an address (plan §5.6).
+            match graph.entities.get_mut(&id) {
+                Some(existing) => {
+                    if let Value::Object(map) = &mut existing.attributes {
+                        let count = map
+                            .get("connection_count")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0)
+                            + 1;
+                        map.insert("connection_count".into(), json!(count));
+                        let protocols = map
+                            .entry("protocols".to_string())
+                            .or_insert_with(|| json!([]));
+                        if let Value::Array(list) = protocols {
+                            let proto = json!(connection.protocol);
+                            if !list.contains(&proto) {
+                                list.push(proto);
+                            }
+                        }
+                    }
+                }
+                None => graph.add_entity(
+                    Entity::new(
+                        id.clone(),
+                        entity_kinds::NETWORK_ENDPOINT,
+                        format!("{addr}:{port}"),
+                    )
+                    .with_attributes(json!({
+                        "address": addr,
+                        "port": port,
+                        "protocols": [connection.protocol],
+                        "connection_count": 1,
+                        "hostname": Value::Null,
+                    })),
+                ),
+            }
             let mut rel = Relationship::new(
                 connection.id.clone(),
                 id.clone(),
@@ -288,6 +402,536 @@ pub fn build_process_topology(
             graph.add_relationship(rel);
         }
     }
+    (graph, connection_owners)
+}
+
+/// One service/driver inventory row for graph construction (plan §9.3).
+/// The agent maps SCM records into this shape; `pid` is the hosting
+/// process id when the SCM reports one (0/absent = not running).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServiceGraphInput {
+    pub name: String,
+    pub display_name: String,
+    /// `service` or `driver` (entity_kinds values).
+    pub entity_kind: String,
+    pub state: String,
+    pub start_type: String,
+    pub pid: Option<u32>,
+    pub binary_path: Option<String>,
+    pub dependencies: Vec<String>,
+}
+
+/// One observed file activity for graph construction (plan §9.4).
+/// `associated_process_instance_id` is only set by collectors with
+/// reliable attribution; the notify watcher never sets it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileGraphInput {
+    pub path: String,
+    /// created | modified | deleted | renamed | metadata_changed |
+    /// inventoried (file-intelligence action vocabulary).
+    pub action: String,
+    pub size_bytes: Option<u64>,
+    pub modified_at_ms: Option<i64>,
+    pub observed_at_ms: i64,
+    pub associated_process_instance_id: Option<String>,
+    pub attribution: Attribution,
+}
+
+/// Everything `build_endpoint_graph` needs. Services/files carry
+/// availability so an empty group can say "unavailable" instead of
+/// implying "none exist" (plan §16.2 honest unavailable states).
+#[derive(Debug, Clone, PartialEq)]
+pub struct EndpointGraphInputs {
+    pub host_id: String,
+    pub processes: Vec<ProcessInstance>,
+    pub connections: Vec<ConnectionRecord>,
+    pub services: Vec<ServiceGraphInput>,
+    pub services_available: bool,
+    pub services_status_detail: String,
+    pub files: Vec<FileGraphInput>,
+    pub files_status_detail: String,
+    pub generated_at_ms: i64,
+}
+
+#[derive(Clone)]
+struct GroupMember {
+    id: String,
+    valid_from: Option<i64>,
+    valid_to: Option<i64>,
+    observed_at: i64,
+}
+
+/// Adds a derived group entity plus its `CONTAINS` member edges and
+/// returns the group id (device-scoped when `scope_entity_id` is None).
+fn add_group(
+    graph: &mut GraphModel,
+    label: &str,
+    group_kind: &str,
+    member_kind: &str,
+    scope_entity_id: Option<&str>,
+    members: Vec<GroupMember>,
+    extra_attributes: Value,
+) -> String {
+    let group_id = match scope_entity_id {
+        Some(scope) => graph_ids::scoped_group(group_kind, scope),
+        None => graph_ids::device_group(group_kind),
+    };
+    let group_id = group_id.as_str();
+    let mut attributes = json!({
+        "group_kind": group_kind,
+        "member_kind": member_kind,
+        "member_count": members.len(),
+        "scope_entity_id": scope_entity_id,
+        "is_group": true,
+    });
+    if let (Value::Object(map), Value::Object(extra)) = (&mut attributes, extra_attributes) {
+        map.extend(extra);
+    }
+    graph.add_entity(Entity::new(group_id, entity_kinds::GROUP, label).with_attributes(attributes));
+    for member in members {
+        let mut rel = Relationship::new(
+            group_id.to_string(),
+            member.id.clone(),
+            relationship_kinds::CONTAINS,
+        );
+        rel.id = format!("rel:contains:{group_id}->{}", member.id);
+        rel.valid_from = member.valid_from;
+        rel.valid_to = member.valid_to;
+        rel.observed_at = member.observed_at;
+        rel.confidence = CONFIDENCE_EXACT;
+        rel.attribution_method = attribution_methods::DERIVED_GROUPING.to_string();
+        graph.add_relationship(rel);
+    }
+    group_id.to_string()
+}
+
+fn add_contains(graph: &mut GraphModel, from: &str, to: &str, observed_at: i64) {
+    let mut rel = Relationship::new(
+        from.to_string(),
+        to.to_string(),
+        relationship_kinds::CONTAINS,
+    );
+    rel.id = format!("rel:contains:{from}->{to}");
+    rel.observed_at = observed_at;
+    rel.confidence = CONFIDENCE_EXACT;
+    rel.attribution_method = attribution_methods::DERIVED_GROUPING.to_string();
+    graph.add_relationship(rel);
+}
+
+fn process_member(process: &ProcessInstance) -> GroupMember {
+    GroupMember {
+        id: process.instance_id.clone(),
+        valid_from: Some(process.started_at),
+        valid_to: process.exited_at,
+        observed_at: process.started_at,
+    }
+}
+
+fn connection_member(connection: &ConnectionRecord) -> GroupMember {
+    GroupMember {
+        id: connection.id.clone(),
+        valid_from: Some(connection.first_seen),
+        valid_to: Some(connection.last_seen),
+        observed_at: connection.last_seen,
+    }
+}
+
+/// Builds the full endpoint graph for `graph_neighborhood`: device root,
+/// device groups (Processes/Network/Files/Services), process/connection/
+/// endpoint base topology, scoped child/network/files groups, service
+/// entities with PID-supported hosting edges, file entities (process
+/// edges only with reliable attribution; otherwise the unattributed
+/// device Files group), and correctly scoped resource nodes.
+/// Thread/module entities are not built: no collector supplies real
+/// thread/module identities yet, and counts alone must not be dressed
+/// up as entities (plan §9.5–9.6); `thread_count` stays an attribute.
+pub fn build_endpoint_graph(inputs: &EndpointGraphInputs) -> GraphModel {
+    let generated_at = inputs.generated_at_ms;
+    let (mut graph, connection_owners) =
+        build_base_topology(&inputs.processes, &inputs.connections);
+    let host_id = graph_ids::host(&inputs.host_id);
+    let running = inputs.processes.iter().filter(|p| p.is_active()).count();
+
+    graph.add_entity(
+        Entity::new(host_id.clone(), entity_kinds::HOST, inputs.host_id.clone()).with_attributes(
+            json!({
+                "host_id": inputs.host_id,
+                "hostname": inputs.host_id,
+                "process_count": inputs.processes.len(),
+                "running_process_count": running,
+                "connection_count": inputs.connections.len(),
+                "service_count": inputs.services.len(),
+                "observed_at_ms": generated_at,
+            }),
+        ),
+    );
+
+    // -- Device groups -------------------------------------------------
+    let processes_group = add_group(
+        &mut graph,
+        "Processes",
+        group_kinds::PROCESSES,
+        entity_kinds::PROCESS_INSTANCE,
+        None,
+        inputs.processes.iter().map(process_member).collect(),
+        json!({
+            "running_count": running,
+            "exited_count": inputs.processes.len() - running,
+        }),
+    );
+    let unattributed_connections = inputs
+        .connections
+        .iter()
+        .filter(|c| !connection_owners.contains_key(&c.id))
+        .count();
+    let network_group = add_group(
+        &mut graph,
+        "Network",
+        group_kinds::NETWORK,
+        entity_kinds::CONNECTION,
+        None,
+        inputs.connections.iter().map(connection_member).collect(),
+        json!({ "unattributed_count": unattributed_connections }),
+    );
+    let services_group = add_group(
+        &mut graph,
+        "Services",
+        group_kinds::SERVICES,
+        entity_kinds::SERVICE,
+        None,
+        inputs
+            .services
+            .iter()
+            .map(|s| GroupMember {
+                id: graph_ids::service(&s.name),
+                valid_from: None,
+                valid_to: None,
+                observed_at: generated_at,
+            })
+            .collect(),
+        json!({
+            "availability": if inputs.services_available { "available" } else { "unavailable" },
+            "status_detail": inputs.services_status_detail,
+        }),
+    );
+    for group in [&processes_group, &network_group, &services_group] {
+        add_contains(&mut graph, &host_id, group, generated_at);
+    }
+
+    // -- Files (deduplicated by path; latest activity wins) ------------
+    let mut files_by_path: BTreeMap<&str, Vec<&FileGraphInput>> = BTreeMap::new();
+    for file in &inputs.files {
+        files_by_path
+            .entry(file.path.as_str())
+            .or_default()
+            .push(file);
+    }
+    let known_processes: std::collections::HashSet<&str> = inputs
+        .processes
+        .iter()
+        .map(|p| p.instance_id.as_str())
+        .collect();
+    let mut file_members: Vec<GroupMember> = Vec::new();
+    let mut attributed_files: BTreeMap<String, Vec<GroupMember>> = BTreeMap::new();
+    let mut unattributed_files = 0usize;
+    for (path, activities) in &files_by_path {
+        let latest = activities
+            .iter()
+            .max_by_key(|a| a.observed_at_ms)
+            .expect("non-empty");
+        let first_observed = activities
+            .iter()
+            .map(|a| a.observed_at_ms)
+            .min()
+            .unwrap_or(latest.observed_at_ms);
+        let file_id = graph_ids::file(path);
+        let label = path
+            .rsplit(['\\', '/'])
+            .next()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(path)
+            .to_string();
+        // Reliable attribution only: a known process instance AND a
+        // non-unknown attribution. Anything else stays unattributed.
+        let owner = latest
+            .associated_process_instance_id
+            .as_deref()
+            .filter(|id| known_processes.contains(id))
+            .filter(|_| latest.attribution != Attribution::Unknown);
+        if owner.is_none() {
+            unattributed_files += 1;
+        }
+        graph.add_entity(
+            Entity::new(file_id.clone(), entity_kinds::FILE, label).with_attributes(json!({
+                "path": path,
+                "action": latest.action,
+                "size_bytes": latest.size_bytes,
+                "modified_at_ms": latest.modified_at_ms,
+                "first_observed_at_ms": first_observed,
+                "last_observed_at_ms": latest.observed_at_ms,
+                "activity_count": activities.len(),
+                "associated_process_instance_id": owner,
+                "attribution": if owner.is_some() {
+                    latest.attribution.as_str()
+                } else {
+                    Attribution::Unknown.as_str()
+                },
+            })),
+        );
+        let member = GroupMember {
+            id: file_id.clone(),
+            valid_from: Some(first_observed),
+            valid_to: None,
+            observed_at: latest.observed_at_ms,
+        };
+        if let Some(owner_id) = owner {
+            // Mutation actions are writes; inventory/metadata sightings
+            // are correlation only. Reads are never claimed: the file
+            // watcher does not observe them.
+            let kind = match latest.action.as_str() {
+                "created" | "modified" | "deleted" | "renamed" => relationship_kinds::WRITES_FILE,
+                _ => relationship_kinds::CORRELATED_WITH,
+            };
+            let mut rel = Relationship::new(owner_id.to_string(), file_id.clone(), kind);
+            rel.id = format!("rel:{}:{owner_id}->{file_id}", kind.to_ascii_lowercase());
+            rel.valid_from = Some(first_observed);
+            rel.observed_at = latest.observed_at_ms;
+            rel.confidence = latest.attribution.default_confidence();
+            rel.attribution_method = if latest.attribution == Attribution::Exact {
+                attribution_methods::OBSERVED.to_string()
+            } else {
+                attribution_methods::CORRELATION.to_string()
+            };
+            graph.add_relationship(rel);
+            attributed_files
+                .entry(owner_id.to_string())
+                .or_default()
+                .push(member.clone());
+        }
+        file_members.push(member);
+    }
+    let files_group = add_group(
+        &mut graph,
+        "Files",
+        group_kinds::FILES,
+        entity_kinds::FILE,
+        None,
+        file_members,
+        json!({
+            "unattributed_count": unattributed_files,
+            "status_detail": inputs.files_status_detail,
+        }),
+    );
+    add_contains(&mut graph, &host_id, &files_group, generated_at);
+
+    // -- Services -------------------------------------------------------
+    let service_ids: std::collections::HashSet<String> = inputs
+        .services
+        .iter()
+        .map(|s| graph_ids::service(&s.name))
+        .collect();
+    for service in &inputs.services {
+        let service_id = graph_ids::service(&service.name);
+        let pid = service.pid.filter(|pid| *pid != 0);
+        // PID-supported hosting edge only when exactly one alive
+        // process instance carries the PID (PID reuse stays honest).
+        let candidates: Vec<&ProcessInstance> = match pid {
+            Some(pid) => inputs
+                .processes
+                .iter()
+                .filter(|p| p.pid == pid && p.is_active())
+                .collect(),
+            None => Vec::new(),
+        };
+        let (host_process, process_attribution) = match candidates.as_slice() {
+            [only] => (Some(only.instance_id.clone()), "pid_match"),
+            [] => (None, "unknown"),
+            _ => (None, "ambiguous_pid"),
+        };
+        graph.add_entity(
+            Entity::new(
+                service_id.clone(),
+                service.entity_kind.clone(),
+                service.display_name.clone(),
+            )
+            .with_attributes(json!({
+                "name": service.name,
+                "display_name": service.display_name,
+                "state": service.state,
+                "status": service.state,
+                "start_type": service.start_type,
+                "pid": pid,
+                "binary_path": service.binary_path,
+                "dependencies": service.dependencies,
+                "process_instance_id": host_process,
+                "process_attribution": process_attribution,
+                "attribution": if host_process.is_some() { "inferred" } else { "unknown" },
+                "observed_at_ms": generated_at,
+            })),
+        );
+        if let Some(process_id) = &host_process {
+            let mut rel = Relationship::new(
+                process_id.clone(),
+                service_id.clone(),
+                relationship_kinds::HOSTS_SERVICE,
+            );
+            rel.id = format!("rel:hosts_service:{process_id}->{service_id}");
+            rel.observed_at = generated_at;
+            rel.confidence = CONFIDENCE_INFERRED;
+            rel.attribution_method = attribution_methods::PID_MATCH.to_string();
+            graph.add_relationship(rel);
+        }
+        for dependency in &service.dependencies {
+            let dependency_id = graph_ids::service(dependency);
+            if service_ids.contains(&dependency_id) && dependency_id != service_id {
+                let mut rel = Relationship::new(
+                    service_id.clone(),
+                    dependency_id.clone(),
+                    relationship_kinds::DEPENDS_ON,
+                );
+                rel.id = format!("rel:depends_on:{service_id}->{dependency_id}");
+                rel.observed_at = generated_at;
+                graph.add_relationship(rel);
+            }
+        }
+    }
+
+    // -- Scoped process groups + resource nodes -------------------------
+    let mut children: BTreeMap<String, Vec<GroupMember>> = BTreeMap::new();
+    for process in &inputs.processes {
+        if let Some(parent) = &process.parent_instance_id {
+            if known_processes.contains(parent.as_str()) {
+                children
+                    .entry(parent.clone())
+                    .or_default()
+                    .push(process_member(process));
+            }
+        }
+    }
+    let mut owned_connections: BTreeMap<String, Vec<GroupMember>> = BTreeMap::new();
+    for connection in &inputs.connections {
+        if let Some(owner) = connection_owners.get(&connection.id) {
+            owned_connections
+                .entry(owner.clone())
+                .or_default()
+                .push(connection_member(connection));
+        }
+    }
+    for process in &inputs.processes {
+        let pid = &process.instance_id;
+        if let Some(members) = children.remove(pid) {
+            let group_id = add_group(
+                &mut graph,
+                "Child Processes",
+                group_kinds::CHILD_PROCESSES,
+                entity_kinds::PROCESS_INSTANCE,
+                Some(pid),
+                members,
+                json!({}),
+            );
+            add_contains(&mut graph, pid, &group_id, generated_at);
+        }
+        if let Some(members) = owned_connections.remove(pid) {
+            let protocols: Vec<&str> = {
+                let mut seen: Vec<&str> = Vec::new();
+                for connection in &inputs.connections {
+                    if connection_owners.get(&connection.id) == Some(pid)
+                        && !seen.contains(&connection.protocol.as_str())
+                    {
+                        seen.push(connection.protocol.as_str());
+                    }
+                }
+                seen
+            };
+            let group_id = add_group(
+                &mut graph,
+                "Network",
+                group_kinds::NETWORK,
+                entity_kinds::CONNECTION,
+                Some(pid),
+                members,
+                json!({ "protocols": protocols }),
+            );
+            add_contains(&mut graph, pid, &group_id, generated_at);
+        }
+        if let Some(members) = attributed_files.remove(pid) {
+            let group_id = add_group(
+                &mut graph,
+                "Files",
+                group_kinds::FILES,
+                entity_kinds::FILE,
+                Some(pid),
+                members,
+                json!({}),
+            );
+            add_contains(&mut graph, pid, &group_id, generated_at);
+        }
+        // Process-scoped resource node: values are this process only.
+        let resource_id = graph_ids::resource(entity_kinds::PROCESS_INSTANCE, pid);
+        graph.add_entity(
+            Entity::new(resource_id.clone(), entity_kinds::RESOURCE, "Resources").with_attributes(
+                json!({
+                    "scope": "process",
+                    "scope_entity_id": pid,
+                    "cpu_percent": process.cpu_percent,
+                    "memory_bytes": process.memory_bytes,
+                    "disk_read_bps": process.disk_read_bps,
+                    "disk_write_bps": process.disk_write_bps,
+                    "net_rx_bps": process.net_rx_bps,
+                    "net_tx_bps": process.net_tx_bps,
+                    "thread_count": process.thread_count,
+                    "observed_at_ms": generated_at,
+                }),
+            ),
+        );
+        let mut rel = Relationship::new(
+            pid.clone(),
+            resource_id.clone(),
+            relationship_kinds::CONSUMES_RESOURCE,
+        );
+        rel.id = format!("rel:consumes_resource:{pid}->{resource_id}");
+        rel.valid_from = Some(process.started_at);
+        rel.valid_to = process.exited_at;
+        rel.observed_at = generated_at;
+        graph.add_relationship(rel);
+    }
+
+    // Host resource node: explicitly the aggregate of observed
+    // processes, never presented as a measured system total.
+    let host_resource_id = graph_ids::resource(entity_kinds::HOST, &host_id);
+    let sum_u64 =
+        |pick: fn(&ProcessInstance) -> u64| inputs.processes.iter().map(pick).sum::<u64>();
+    graph.add_entity(
+        Entity::new(
+            host_resource_id.clone(),
+            entity_kinds::RESOURCE,
+            "Resources",
+        )
+        .with_attributes(json!({
+            "scope": "host_aggregate_of_observed_processes",
+            "scope_entity_id": host_id,
+            "process_count": inputs.processes.len(),
+            "total_cpu_percent": inputs.processes.iter().map(|p| p.cpu_percent).sum::<f64>(),
+            "total_memory_bytes": sum_u64(|p| p.memory_bytes),
+            "total_disk_read_bps": sum_u64(|p| p.disk_read_bps),
+            "total_disk_write_bps": sum_u64(|p| p.disk_write_bps),
+            "total_net_rx_bps": sum_u64(|p| p.net_rx_bps),
+            "total_net_tx_bps": sum_u64(|p| p.net_tx_bps),
+            "observed_at_ms": generated_at,
+        })),
+    );
+    let mut rel = Relationship::new(
+        host_id.clone(),
+        host_resource_id.clone(),
+        relationship_kinds::CONSUMES_RESOURCE,
+    );
+    rel.id = format!("rel:consumes_resource:{host_id}->{host_resource_id}");
+    rel.observed_at = generated_at;
+    rel.confidence = CONFIDENCE_INFERRED;
+    rel.attribution_method = attribution_methods::CORRELATION.to_string();
+    graph.add_relationship(rel);
+
+    graph.refresh_group_counts(false);
     graph
 }
 

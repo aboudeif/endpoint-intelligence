@@ -23,6 +23,9 @@ const CLIENT_NAME: &str = "endpoint-intelligence-desktop";
 /// contract, so it is forwarded as a control action of the same name and the
 /// service may honestly refuse it.
 const AI_ASK_KIND: &str = "ai_ask";
+/// Hard cap on one subscribe replay batch (backpressure bound; mirrors
+/// the frontend SUBSCRIBE_BATCH_LIMIT and the service replay page).
+const SUBSCRIBE_MAX_EVENTS: usize = 500;
 
 static REQUEST_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -70,6 +73,9 @@ mod pipe_client {
     use std::time::Duration;
 
     static PIPE_CLIENT: Mutex<Option<PipeClient>> = Mutex::new(None);
+    /// Dedicated subscribe connection: replay batches must never block
+    /// or interleave with query/control frames on the shared client.
+    static SUBSCRIBE_CLIENT: Mutex<Option<PipeClient>> = Mutex::new(None);
 
     fn settings(config: &ei_configuration::AppConfig) -> PipeClientSettings {
         PipeClientSettings {
@@ -96,6 +102,19 @@ mod pipe_client {
             *guard = Some(PipeClient::new(desired));
         }
         operation(guard.as_mut().expect("pipe client initialized"))
+    }
+
+    fn string_list(value: Option<&Value>) -> Vec<String> {
+        value
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub fn query(config: &ei_configuration::AppConfig, kind: &str, params: &Value) -> Value {
@@ -132,6 +151,16 @@ mod pipe_client {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string(),
+            // graph_neighborhood params (graph-first plan §8).
+            center_entity_id: params
+                .get("center_entity_id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            depth: params.get("depth").and_then(Value::as_u64).unwrap_or(0) as u32,
+            relationship_kinds: string_list(params.get("relationship_kinds")),
+            entity_kinds: string_list(params.get("entity_kinds")),
+            at_ms: params.get("at_ms").and_then(Value::as_i64).unwrap_or(0),
         };
         let response: QueryResponse = match with_client(config, |client| {
             client.request(
@@ -153,6 +182,43 @@ mod pipe_client {
         match serde_json::from_str::<Value>(&response.payload_json) {
             Ok(data) => json!({ "ok": true, "data": data }),
             Err(err) => unavailable(format!("service payload is not valid JSON: {err}")),
+        }
+    }
+
+    pub fn subscribe_events(
+        config: &ei_configuration::AppConfig,
+        cursor: &str,
+        limit: usize,
+    ) -> Value {
+        let max_events = limit.clamp(1, super::SUBSCRIBE_MAX_EVENTS);
+        let mut guard = SUBSCRIBE_CLIENT.lock().unwrap_or_else(|p| p.into_inner());
+        let desired = settings(config);
+        if guard
+            .as_ref()
+            .map(|client| client.settings() != &desired)
+            .unwrap_or(true)
+        {
+            *guard = Some(PipeClient::new(desired));
+        }
+        let client = guard.as_mut().expect("subscribe client initialized");
+        match client.subscribe_replay(&next_request_id(), cursor, max_events) {
+            Ok((notifications, more)) => {
+                let mut events = Vec::new();
+                let mut next_cursor = cursor.to_string();
+                for notification in notifications {
+                    if let Ok(event) = serde_json::from_str::<Value>(&notification.event_json) {
+                        if let Some(id) = event.get("event_id").and_then(Value::as_str) {
+                            next_cursor = id.to_string();
+                        }
+                        events.push(event);
+                    }
+                }
+                json!({
+                    "ok": true,
+                    "data": { "events": events, "cursor": next_cursor, "more": more },
+                })
+            }
+            Err(err) => unavailable(format!("subscribe failed: {err}")),
         }
     }
 
@@ -214,6 +280,16 @@ mod pipe_client {
         )
     }
 
+    pub fn subscribe_events(
+        _config: &ei_configuration::AppConfig,
+        _cursor: &str,
+        _limit: usize,
+    ) -> Value {
+        unavailable(
+            "the Endpoint Intelligence service runs on Windows; event subscription is unavailable in this build",
+        )
+    }
+
     pub fn control(
         _config: &ei_configuration::AppConfig,
         _action: &str,
@@ -257,9 +333,25 @@ fn control(action: String, params: Value, approval: bool) -> Value {
     }
 }
 
+/// One bounded IPC Subscribe cursor-replay batch (graph-first plan
+/// §11): `cursor` is the last event id the UI saw; the reply carries
+/// the next cursor and whether more replay remains.
+#[tauri::command]
+fn subscribe_events(cursor: String, limit: usize) -> Value {
+    match load_config() {
+        Ok(config) => pipe_client::subscribe_events(&config, &cursor, limit),
+        Err(value) => value,
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_status, query, control])
+        .invoke_handler(tauri::generate_handler![
+            get_status,
+            query,
+            control,
+            subscribe_events
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Endpoint Intelligence desktop");
 }

@@ -14,20 +14,26 @@ Project ID: **OSP-2026-006** (open-source manager registry).
 Repository: `aboudeif/endpoint-intelligence` (public).
 License: **Apache-2.0**.
 
-> **Governing document:** [`docs/SOURCE_OF_TRUTH.md`](docs/SOURCE_OF_TRUTH.md)
+> **Governing documents:** [`docs/SOURCE_OF_TRUTH.md`](docs/SOURCE_OF_TRUTH.md)
 > — the comprehensive plan pinned by Abdullah on 2026-12-13 as the source of
-> truth for this project. It supersedes earlier directive summaries where
-> they differ. The mockup in `docs/mockups/` is the visual contract.
+> truth for this project — and, for UX, the graph-first redesign approved
+> 2026-12-14: [`docs/UX_DESIGN_SPEC.md`](docs/UX_DESIGN_SPEC.md),
+> [`docs/GRAPH_NAVIGATION_MODEL.md`](docs/GRAPH_NAVIGATION_MODEL.md),
+> [`docs/GRAPH_ENTITY_VISUAL_MAPPING.md`](docs/GRAPH_ENTITY_VISUAL_MAPPING.md).
+> The earlier dashboard mockups in `docs/mockups/` are superseded
+> (historical references only).
 
-## Status: implementation round 1 landed — real-Windows verification pending
+## Status: graph-first UX (alpha.7) on `feature/graph-first-ux` — awaiting merge approval
 
 The full workstream set A–O from the pinned plan is implemented in code:
 Rust Windows Service + agent runtime, ETW/IP Helper/WFP/packet/Sysmon/file/
 registry/system collectors, SQLite event store, DuckDB analytics + Parquet
 export, detection + investigation engines, AI orchestrator with prompt
 generator, WFP control engine with approval workflow, and the Tauri desktop
-workspace (ribbon, topology canvas, details panel, timeline dock, AI
-Insights) in Arabic and English.
+app in Arabic and English. The graph-first UX redesign (alpha.7) lives on
+the `feature/graph-first-ux` branch and is awaiting Abdullah's explicit
+approval before merging to `main` (which still carries the alpha.6 build);
+Abdullah verified alpha.7 on his real Windows 11 machine on 2026-12-14.
 
 Honest verification state: pure logic is unit-tested, the frontend is
 typechecked/tested/built, and Windows-target code is compile-checked.
@@ -41,21 +47,29 @@ unsigned (see `infrastructure/signing/`).
 
 Current state is tracked in [docs/EXECUTION_STATE.md](docs/EXECUTION_STATE.md).
 
-## Visual direction
+## Visual direction — graph-first
 
-The agreed UI reference is the English ribbon workspace in
-`docs/mockups/02-main-workspace.png`, with the Arabic RTL interface of
-mockup 01 as the RTL reference: a process graph
-(parent → child), per-process CPU/RAM/Disk sparklines, connections / files /
-resources / protocols panels for the selected process, and an activity
-timeline with playback. Top-level tabs: Processes, Network,
-Files, Time, Investigation, Control.
+The graph is the application: a focused entity in the center, its
+direct neighbors around it, click any node to enter its topology,
+Back restores the previous graph exactly. No permanent sidebar,
+inspector, tables, dashboard panels, or persistent AI/timeline
+panels. Minimal header (Back, breadcrumb, Live, search, settings),
+full-window canvas, compact bottom toolbar. Clean white,
+Apple-inspired minimalism; English primary, Arabic RTL supported.
+See `docs/UX_DESIGN_SPEC.md`.
 
-![Endpoint Intelligence process graph mockup]()
+![Graph-first exploration in alpha.7: the Services neighborhood with
+contextual AI Help open, running on a real Windows 11 machine
+(anonymized screenshot)](docs/images/graph-first-services.jpg)
 
-The mockup is a visual contract for layout and information design. Values shown
-in it are illustrative mock data, not captured telemetry. No screen may ship
-with fake functionality: a visible control must do real work or not be shown.
+*Alpha.7 on a real Windows 11 machine (2026-12-14, anonymized): the
+Services graph neighborhood — focused entity in the center, direct
+neighbors around it — with the contextual AI Help sheet open. Identifiers
+and counts are blurred by the owner before publication.*
+
+No screen may ship with fake
+functionality: a visible control must do real work or not be shown,
+and values come from real collector payloads, never mock data.
 
 ## Architecture summary
 

@@ -1,6 +1,6 @@
 # Execution State — Endpoint Intelligence
 
-Last updated: 2026-12-14 (alpha.6 white-screen + numeric-timestamp fix published).
+Last updated: 2026-12-14 (graph-first UX Tasks A–L complete on branch; alpha.7 prerelease published from branch, awaiting Abdullah visual approval).
 
 ## Current state
 
@@ -39,3 +39,31 @@ Development VM is Linux: Windows Service, ETW, IP Helper, and WFP cannot run
 or be verified there. Verification path is GitHub Actions `windows-latest`
 CI + a real Windows 11 machine. See `KNOWN_ISSUES.md`.
 
+
+## Graph-first redesign (2026-12-14, branch `feature/graph-first-ux`)
+
+- Abdullah approved the graph-first UX redesign and continuing work
+  on this repo (2026-12-14 11:07 EET, despite the execution-risk
+  notice on the fresh clone — noted, continuing per approval).
+  No merge to `main` without his visual approval; alpha.7 prerelease
+  is cut from the branch when verification passes.
+- Visual contract: `UX_DESIGN_SPEC.md` + `GRAPH_NAVIGATION_MODEL.md`
+  + `GRAPH_ENTITY_VISUAL_MAPPING.md`; dashboard mockups superseded.
+- Tasks A–L complete on the branch: UX docs, typed graph contracts,
+  `graph_neighborhood` backend (device/groups/scoped groups, `at_ms`,
+  bounded limit/truncation, additive protobuf fields, protocol v2
+  preserved), navigation state machine (Back exact-restore, breadcrumb,
+  search), GraphCanvas, process/network/file/service graphs, time rail
+  + Subscribe/playback, contextual AI sheet, legacy cleanup, and Task L
+  §16 verification (2,500-process stress retained + extended:
+  2,500 connections, deep/repeated navigation, dense layout; Vitest
+  34/34, cargo touched crates 52, branch CI 49373190720 SUCCESS, §6
+  PASS). Commits `d5892ae` (A–C), `2cd8b85`/`ee49ad2` (D–K),
+  `64ef71d` (L + alpha.7 packaging).
+- **Alpha.7 download ready (branch build):** prerelease
+  **v0.1.0-alpha.7** tagged at `64ef71d`, zip 7,151,750 bytes SHA-256
+  `b825eb1ce25676d7abaf5af3e403f3c97ff0781912a5af57aa29d9f92f2981e1`
+  (re-download verified). Alpha.6 remains the `main` build, superseded
+  only for UX testing. Awaiting Abdullah's real-Windows graph retest
+  (console mode, no install, per README-RUN) and visual approval
+  before any merge to `main`.

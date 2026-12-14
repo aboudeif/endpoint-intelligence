@@ -1,70 +1,138 @@
 /**
- * Local AI prompt builder: assembles an evidence-cited prompt from the
- * selected process, its connections and its observed events. Pure/tested.
+ * Contextual AI evidence builder (Task J): focus entity + direct
+ * neighbors + relationships + related events + attribution/limitations.
+ * Observations and inferences are separated; nothing is invented.
+ * Pure/tested. Reuses the existing ai_ask/ai_status service kinds.
  */
+import {
+  MAX_PROMPT_EVENTS,
+  MAX_PROMPT_NEIGHBORS,
+  MAX_PROMPT_RELATIONSHIPS,
+  type Language,
+} from './constants';
+import { edgeStyle, entityDisplayLabel, nodeLines, relationshipLabel } from './graph';
 import { translate } from './i18n';
-import type { Language } from './constants';
-import type { ConnectionRecord, EventEnvelope, ProcessInstance } from './types';
+import { eventsForEntity } from './timeline';
+import type { EventEnvelope, GraphNeighborhood, GraphRelationship } from './types';
 
-const MAX_PROMPT_EVENTS = 25;
-const MAX_PROMPT_CONNECTIONS = 25;
+export type AiAction = 'explain_node' | 'explain_relationship' | 'analyze_behavior';
 
-export function buildPrompt(
+export interface AiContext {
+  observations: string[];
+  inferences: string[];
+  limitations: string[];
+  prompt: string;
+}
+
+function entityLine(
+  graph: GraphNeighborhood,
+  entityId: string,
   lang: Language,
-  process: ProcessInstance | null,
-  connections: ConnectionRecord[],
-  events: EventEnvelope[],
 ): string {
+  const entity =
+    graph.center.id === entityId
+      ? graph.center
+      : graph.entities.find((candidate) => candidate.id === entityId);
+  if (!entity) return `- id=${entityId}`;
+  const details = nodeLines(entity, lang)
+    .map((line) => `${line.label}=${line.value}`)
+    .join('; ');
+  return `- ${entityDisplayLabel(entity, lang)} [kind=${entity.kind} id=${entity.id}] ${details}`;
+}
+
+export function buildAiContext(
+  lang: Language,
+  graph: GraphNeighborhood,
+  selectedRelationship: GraphRelationship | null,
+  events: EventEnvelope[],
+  action: AiAction,
+): AiContext {
   const t = (key: Parameters<typeof translate>[1]) => translate(lang, key);
-  const lines: string[] = [t('promptIntro'), ''];
+  const observations: string[] = [];
+  const inferences: string[] = [];
+  const limitations: string[] = [];
 
-  lines.push(`## ${t('promptProcess')}`);
-  if (process) {
-    lines.push(
-      `- name: ${process.name}`,
-      `- pid: ${process.pid}`,
-      `- instance_id: ${process.instance_id}`,
-      `- path: ${process.path ?? 'unknown'}`,
-      `- command_line: ${process.command_line ?? 'unknown'}`,
-      `- signer: ${process.signer ?? 'unknown'}`,
-      `- user: ${process.user ?? 'unknown'}`,
-      `- integrity: ${process.integrity ?? 'unknown'}`,
-      `- started_at: ${process.started_at ?? 'unknown'}`,
-      `- cpu_percent: ${process.cpu_percent}`,
-      `- memory_bytes: ${process.memory_bytes}`,
+  observations.push(entityLine(graph, graph.center.id, lang));
+  for (const entity of graph.entities.slice(0, MAX_PROMPT_NEIGHBORS)) {
+    observations.push(entityLine(graph, entity.id, lang));
+  }
+
+  for (const rel of graph.relationships.slice(0, MAX_PROMPT_RELATIONSHIPS)) {
+    const label = relationshipLabel(rel, graph.center.id, lang);
+    const line =
+      `- ${rel.from} -[${rel.kind}: ${label}]-> ${rel.to}` +
+      ` attribution_method=${rel.attribution_method ?? 'unknown'}` +
+      ` confidence=${rel.confidence ?? 'unknown'}` +
+      (rel.source_event_id ? ` source_event=${rel.source_event_id}` : '');
+    if (edgeStyle(rel) === 'observed') observations.push(line);
+    else inferences.push(line);
+  }
+
+  const related = eventsForEntity(events, graph.center.id).slice(-MAX_PROMPT_EVENTS);
+  for (const event of related) {
+    observations.push(
+      `- [${event.event_id}] ${new Date(event.occurred_at_ms).toISOString()} ${event.event_type} ${JSON.stringify(event.payload)}`,
     );
-  } else {
-    lines.push(t('none'));
   }
 
-  lines.push('', `## ${t('promptConnections')}`);
-  const relevantConnections = process
-    ? connections.filter((c) => c.process_instance_id === process.instance_id || c.pid === process.pid)
-    : connections;
-  if (relevantConnections.length === 0) {
-    lines.push(t('none'));
-  } else {
-    for (const conn of relevantConnections.slice(0, MAX_PROMPT_CONNECTIONS)) {
-      lines.push(
-        `- ${conn.protocol} ${conn.local_addr}:${conn.local_port} -> ${conn.remote_addr}:${conn.remote_port} state=${conn.state} sent=${conn.bytes_sent} received=${conn.bytes_received}`,
-      );
-    }
+  if (graph.truncated) {
+    limitations.push(
+      `Neighborhood truncated: ${graph.counts.omitted_neighbors ?? 0} neighbors omitted of ${graph.counts.total_neighbors ?? 0}.`,
+    );
+  }
+  if (graph.at_ms != null) {
+    limitations.push(
+      `Historical reconstruction at ${new Date(graph.at_ms).toISOString()}; current-snapshot data (services, resources) is not presented for past instants.`,
+    );
+  }
+  const unknownAttribution = graph.entities.filter(
+    (entity) => entity.attribution === 'unknown',
+  ).length;
+  if (unknownAttribution > 0) {
+    limitations.push(`${unknownAttribution} neighbor(s) have unknown attribution.`);
+  }
+  if (related.length === 0) {
+    limitations.push('No events in the loaded timeline are attributed to the focused entity.');
   }
 
+  const question =
+    action === 'explain_relationship'
+      ? t('promptQuestionExplainRelationship')
+      : action === 'analyze_behavior'
+        ? t('promptQuestionAnalyze')
+        : t('promptQuestionExplainNode');
+
+  const lines: string[] = [t('promptIntro'), '', `## ${t('promptFocus')}`];
+  lines.push(entityLine(graph, graph.center.id, lang));
+  lines.push('', `## ${t('promptNeighbors')}`);
+  lines.push(
+    ...(graph.entities.length
+      ? graph.entities
+          .slice(0, MAX_PROMPT_NEIGHBORS)
+          .map((entity) => entityLine(graph, entity.id, lang))
+      : [t('none')]),
+  );
+  lines.push('', `## ${t('promptRelationships')}`);
+  const relLines = graph.relationships
+    .slice(0, MAX_PROMPT_RELATIONSHIPS)
+    .map((rel) => {
+      const selected = selectedRelationship?.id === rel.id ? ' [SELECTED]' : '';
+      return `- ${rel.from} -[${rel.kind}]-> ${rel.to} style=${edgeStyle(rel)} attribution_method=${rel.attribution_method ?? 'unknown'} confidence=${rel.confidence ?? 'unknown'}${selected}`;
+    });
+  lines.push(...(relLines.length ? relLines : [t('none')]));
   lines.push('', `## ${t('promptEvents')}`);
-  const relevantEvents = process
-    ? events.filter((e) => e.process_instance_id === process.instance_id)
-    : events;
-  if (relevantEvents.length === 0) {
-    lines.push(t('none'));
-  } else {
-    for (const event of relevantEvents.slice(0, MAX_PROMPT_EVENTS)) {
-      lines.push(
-        `- [${event.event_id}] ${event.occurred_at} ${event.event_type} ${JSON.stringify(event.payload)}`,
-      );
-    }
-  }
+  lines.push(
+    ...(related.length
+      ? related.map(
+          (event) =>
+            `- [${event.event_id}] ${new Date(event.occurred_at_ms).toISOString()} ${event.event_type} ${JSON.stringify(event.payload)}`,
+        )
+      : [t('none')]),
+  );
+  lines.push('', `## ${t('aiObservations')}`, ...observations);
+  lines.push('', `## ${t('aiInferences')}`, ...(inferences.length ? inferences : [t('none')]));
+  lines.push('', `## ${t('aiLimitations')}`, ...(limitations.length ? limitations : [t('none')]));
+  lines.push('', question);
 
-  lines.push('', t('promptQuestion'));
-  return lines.join('\n');
+  return { observations, inferences, limitations, prompt: lines.join('\n') };
 }

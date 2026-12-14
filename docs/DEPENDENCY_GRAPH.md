@@ -100,3 +100,26 @@ timeline → `windows-latest` CI + real-Windows verification.
 
 Service runtime and contract definitions proceed in parallel with the storage
 chain; they converge at collectors + IPC server.
+
+## Graph-first redesign dependency order (2026-12-14)
+
+```
+A UX contract docs
+  └─> B Typed graph contracts (ei-common)
+        └─> C graph_neighborhood backend (graph-engine → agent-runtime
+        │     → ipc-server/protobuf; collectors/store/security preserved)
+        │     └─> D Navigation state machine
+        │           └─> E Generic graph canvas
+        │                 ├─> F Process graph
+        │                 ├─> G Network graph
+        │                 └─> H File & service graph
+        │                       ├─> I Timeline integration
+        │                       └─> J AI contextual actions
+        └─────────────────────────────> K Legacy UI cleanup
+                                          └─> L Verification
+```
+
+A–C are the contract/backend foundation: no frontend graph work
+starts from untyped payloads or dashboard state. D–K consume the
+`graph_neighborhood` contract exactly as documented in
+`contracts/json-schema/query-payloads.md`.

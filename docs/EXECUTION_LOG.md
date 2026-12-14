@@ -173,3 +173,33 @@ this file is the history behind it.
   `ebace47631ad295334adff581e77eeb857d4e776b83ba09499e1a55c5c104c40`
   re-download matched; alpha.5 SUPERSEDED; §6 PASS.
 - Open: Abdullah re-download alpha.6 + real-Windows verification.
+
+## 2026-12-14 — Graph-First UX (Tasks A–L) + alpha.7 from branch
+
+- Branch `feature/graph-first-ux` from `main` `4a91848`; no merge
+  without Abdullah visual approval. A–C `d5892ae`, D–K `2cd8b85` +
+  `ee49ad2`, L verification + alpha.7 packaging `64ef71d`.
+- §16 audit: navigation/data-integrity/visual/performance covered by
+  tests (see `07-execution-report.md`); 2,500-process stress retained
+  and extended (2,500 connections, 60-level deep nav, 200 back/forward
+  cycles, dense layout). Vitest 34/34; cargo touched crates 52 passed;
+  branch CI 49373190720 SUCCESS; §6 PASS.
+- Windows build 49374516490 SUCCESS (dispatched on branch ref);
+  prerelease v0.1.0-alpha.7 tagged at `64ef71d`, zip 7,151,750 bytes
+  SHA-256 `b825eb1ce25676d7abaf5af3e403f3c97ff0781912a5af57aa29d9f92f2981e1`
+  re-download matched SHA256SUMS (119 bytes,
+  `b8a5c142bcc7c0a0510209f687f53dbc5be1b0e5dfb91c72301eeb5fbd7d76e0`).
+  Alpha.6 stays the `main` build.
+- Open: Abdullah real-Windows graph retest + visual approval; merge
+  decision after that.
+
+## 2026-12-14 — Alpha.7 real-Windows screenshot in README
+
+- Abdullah tested alpha.7 on his Windows 11 machine: graph-first UI works
+  (Services neighborhood + contextual AI Help with real data). He sent an
+  anonymized/blurred screenshot and asked to update the repo README with it.
+- Added `docs/images/graph-first-services.jpg` (as provided, unedited) and
+  embedded it in README's graph-first section with an honest caption;
+  README status now states alpha.7 is on `feature/graph-first-ux` awaiting
+  explicit merge approval (`main` still alpha.6). No merge performed.
+- Open: Abdullah's explicit merge approval for `feature/graph-first-ux`.

@@ -7,7 +7,10 @@
 
 pub mod update;
 
-use ei_common::{CollectorHealth, EventEnvelope};
+use ei_common::{
+    CollectorHealth, EventEnvelope, GraphEntityKind, GraphNeighborhoodRequest,
+    GraphRelationshipKind,
+};
 use ei_configuration::AppConfig;
 use ei_control_engine::{ControlEngine, Policy, PolicyAction};
 use ei_event_ingestion::{EntityResolver, IngestionPipeline};
@@ -460,6 +463,151 @@ impl AgentRuntime {
         }
     }
 
+    /// `graph_neighborhood` (graph-first plan §8): builds the endpoint
+    /// graph from stored processes/connections, live service inventory
+    /// and observed file activities, then answers the bounded typed
+    /// neighborhood query. Unknown centers and unknown filter kinds
+    /// are honest errors, never empty-but-successful payloads.
+    fn graph_neighborhood_payload(&self, request: &QueryRequest) -> Result<Value, String> {
+        let mut relationship_kinds = Vec::new();
+        for kind in &request.relationship_kinds {
+            relationship_kinds.push(
+                GraphRelationshipKind::parse(kind)
+                    .ok_or_else(|| format!("unknown relationship kind {kind:?}"))?,
+            );
+        }
+        let mut entity_kinds = Vec::new();
+        for kind in &request.entity_kinds {
+            entity_kinds.push(
+                GraphEntityKind::parse(kind)
+                    .ok_or_else(|| format!("unknown entity kind {kind:?}"))?,
+            );
+        }
+        let at_ms = (request.at_ms > 0).then_some(request.at_ms);
+        let generated_at = ei_telemetry::now_ms();
+
+        let processes = self.store.list_process_instances(false).unwrap_or_default();
+        let connections = self.store.list_connections(None).unwrap_or_default();
+        let services_available =
+            self.system.availability() == ei_system_intelligence::CollectorAvailability::Available;
+        let services = self
+            .system
+            .inventory()
+            .into_iter()
+            .map(|service| ei_graph_engine::ServiceGraphInput {
+                entity_kind: if service.kind == ei_system_intelligence::ServiceKind::Win32Service {
+                    ei_common::entity_kinds::SERVICE.to_string()
+                } else {
+                    ei_common::entity_kinds::DRIVER.to_string()
+                },
+                state: serde_json::to_value(service.state)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_string))
+                    .unwrap_or_else(|| "unknown".to_string()),
+                start_type: serde_json::to_value(service.start_type)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_string))
+                    .unwrap_or_else(|| "unknown".to_string()),
+                name: service.name,
+                display_name: service.display_name,
+                pid: service.pid,
+                binary_path: service.binary_path,
+                dependencies: service.dependencies,
+            })
+            .collect();
+
+        // File entities come from observed file-activity events (the
+        // watcher attributes no PID, so these stay unattributed unless
+        // a future collector records reliable attribution) plus any
+        // persisted file_activities records.
+        let mut files: Vec<ei_graph_engine::FileGraphInput> = Vec::new();
+        let mut push_file = |activity: &ei_file_intelligence::FileActivity,
+                             associated: Option<String>,
+                             attribution: ei_common::Attribution| {
+            files.push(ei_graph_engine::FileGraphInput {
+                path: activity.path.clone(),
+                action: serde_json::to_value(activity.action)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_string))
+                    .unwrap_or_else(|| "modified".to_string()),
+                size_bytes: activity.size_bytes,
+                modified_at_ms: activity.modified_at_ms,
+                observed_at_ms: activity.observed_at_ms,
+                associated_process_instance_id: associated
+                    .or_else(|| activity.associated_process_instance_id.clone()),
+                attribution,
+            });
+        };
+        for event_type in [
+            ei_common::event_types::FILE_CREATED,
+            ei_common::event_types::FILE_MODIFIED,
+            ei_common::event_types::FILE_DELETED,
+            ei_common::event_types::FILE_RENAMED,
+            ei_common::event_types::FILE_METADATA_CHANGED,
+            ei_common::event_types::FILE_INVENTORIED,
+        ] {
+            let events = self
+                .store
+                .query_events(&EventFilter {
+                    until_ms: at_ms,
+                    event_type: Some(event_type.to_string()),
+                    limit: Some(MAX_QUERY_LIMIT),
+                    newest_first: true,
+                    ..Default::default()
+                })
+                .unwrap_or_default();
+            for event in events {
+                if let Ok(activity) =
+                    serde_json::from_value::<ei_file_intelligence::FileActivity>(event.payload)
+                {
+                    push_file(&activity, event.process_instance_id, event.attribution);
+                }
+            }
+        }
+        for record in self
+            .store
+            .list_records("file_activities")
+            .unwrap_or_default()
+        {
+            if let Ok(activity) =
+                serde_json::from_value::<ei_file_intelligence::FileActivity>(record)
+            {
+                if at_ms.is_none_or(|at| activity.observed_at_ms <= at) {
+                    push_file(&activity, None, ei_common::Attribution::Unknown);
+                }
+            }
+        }
+
+        let graph = ei_graph_engine::build_endpoint_graph(&ei_graph_engine::EndpointGraphInputs {
+            host_id: self.host_id.clone(),
+            processes,
+            connections,
+            services,
+            services_available,
+            services_status_detail: self.system.status_detail.clone(),
+            files,
+            files_status_detail: self.file_status.clone(),
+            generated_at_ms: generated_at,
+        });
+        let neighborhood = graph
+            .neighborhood(
+                &GraphNeighborhoodRequest {
+                    center_entity_id: request.center_entity_id.clone(),
+                    depth: request.depth,
+                    relationship_kinds,
+                    entity_kinds,
+                    at_ms,
+                    // The generic query limit doubles as the neighbor
+                    // limit; 0 selects the graph default, and the graph
+                    // contract hard-caps it (see ei-common graph.rs).
+                    limit: request.limit as usize,
+                },
+                generated_at,
+            )
+            .map_err(|e| e.to_string())?;
+        serde_json::to_value(neighborhood).map_err(|e| e.to_string())
+    }
+
     /// Answer one IPC query. Authorization is checked here as well as at
     /// the transport, so no caller can bypass it by construction.
     pub fn handle_query(&mut self, request: &QueryRequest, role: Role) -> QueryResponse {
@@ -677,6 +825,10 @@ impl AgentRuntime {
                     })
                 }
                 Err(e) => return fail(e.to_string()),
+            },
+            query_kinds::GRAPH_NEIGHBORHOOD => match self.graph_neighborhood_payload(request) {
+                Ok(payload) => payload,
+                Err(error) => return fail(error),
             },
             query_kinds::SEARCH => {
                 let needle = request.search.to_ascii_lowercase();
@@ -923,6 +1075,11 @@ mod tests {
             until_ms: 0,
             limit: 0,
             search: String::new(),
+            center_entity_id: String::new(),
+            depth: 0,
+            relationship_kinds: Vec::new(),
+            entity_kinds: Vec::new(),
+            at_ms: 0,
         }
     }
 
@@ -965,6 +1122,89 @@ mod tests {
         }
         let bad = rt.handle_query(&query("nope"), Role::Reader);
         assert!(!bad.ok);
+    }
+
+    #[test]
+    fn graph_neighborhood_answers_and_errors_honestly() {
+        let mut rt = runtime();
+        let root = rt.handle_query(&query(query_kinds::GRAPH_NEIGHBORHOOD), Role::Reader);
+        assert!(root.ok, "{}", root.error);
+        let payload: Value = serde_json::from_str(&root.payload_json).unwrap();
+        assert_eq!(payload["center"]["kind"], "host");
+        assert_eq!(payload["truncated"], false);
+        let groups: Vec<&str> = payload["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|e| e["id"].as_str())
+            .collect();
+        assert!(groups.contains(&"group:processes"), "{groups:?}");
+
+        let mut unknown = query(query_kinds::GRAPH_NEIGHBORHOOD);
+        unknown.center_entity_id = "proc-nope".into();
+        let response = rt.handle_query(&unknown, Role::Reader);
+        assert!(!response.ok);
+        assert!(response.error.contains("unknown graph entity"));
+
+        let mut bad_filter = query(query_kinds::GRAPH_NEIGHBORHOOD);
+        bad_filter.entity_kinds = vec!["nonsense".into()];
+        assert!(!rt.handle_query(&bad_filter, Role::Reader).ok);
+    }
+
+    #[test]
+    fn graph_neighborhood_bounded_and_chunked_at_2500_processes() {
+        // Realistic scale (alpha.3 lesson): 2,500 processes must not
+        // produce an unbounded neighborhood, and the bounded response
+        // must survive protocol-v2 chunked assembly under a small
+        // frame cap.
+        const SYNTHETIC_PROCESS_COUNT: usize = 2_500;
+        const SMALL_FRAME_BYTES: usize = 64 * 1024;
+        let mut rt = runtime();
+        for index in 0..SYNTHETIC_PROCESS_COUNT {
+            let mut process = ei_common::ProcessInstance::new(
+                format!("synthetic-process-{index}"),
+                100_000 + index as u32,
+                format!("synthetic-{index}.exe"),
+                1_700_000_000_000 + index as i64,
+            );
+            process.parent_instance_id = (index > 0).then(|| "synthetic-process-0".to_string());
+            rt.store().upsert_process_instance(&process).unwrap();
+        }
+        let mut request = query(query_kinds::GRAPH_NEIGHBORHOOD);
+        request.center_entity_id = "group:processes".into();
+        let response = rt.handle_query(&request, Role::Reader);
+        assert!(response.ok, "{}", response.error);
+        let payload: Value = serde_json::from_str(&response.payload_json).unwrap();
+        assert_eq!(
+            payload["entities"].as_array().unwrap().len(),
+            ei_common::DEFAULT_GRAPH_NEIGHBORHOOD_LIMIT
+        );
+        assert_eq!(payload["truncated"], true);
+        assert_eq!(
+            payload["counts"]["total_neighbors"],
+            SYNTHETIC_PROCESS_COUNT + 1
+        );
+        assert_eq!(payload["center"]["member_count"], SYNTHETIC_PROCESS_COUNT);
+
+        let frames = ei_ipc_server::encode_message_chunks(
+            ei_ipc_server::message_kinds::QUERY_RESPONSE,
+            &response,
+            SMALL_FRAME_BYTES,
+            ei_ipc_server::DEFAULT_MAX_RESPONSE_BYTES,
+        )
+        .unwrap();
+        assert!(frames.len() > 1, "small frame cap must force chunking");
+        let wire: Vec<u8> = frames.concat();
+        let mut cursor = std::io::Cursor::new(wire);
+        let assembled = ei_ipc_server::read_message_assembled(
+            &mut cursor,
+            SMALL_FRAME_BYTES,
+            ei_ipc_server::DEFAULT_MAX_RESPONSE_BYTES,
+        )
+        .unwrap()
+        .unwrap();
+        let decoded: QueryResponse = ei_ipc_server::decode_payload(&assembled).unwrap();
+        assert_eq!(decoded, response);
     }
 
     #[test]

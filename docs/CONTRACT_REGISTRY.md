@@ -1,8 +1,15 @@
 # Contract Registry — Endpoint Intelligence
 
 Contracts are defined before their consumers (see `DEPENDENCY_GRAPH.md`) and
-versioned explicitly. **Status of every contract: planned** — direction is
-recorded here; no `.proto` files, schemas, or config formats exist yet.
+versioned explicitly.
+
+> **Current state (2026-12-14):** the IPC, event-envelope and config
+> contracts below are implemented (`contracts/protobuf/`,
+> `contracts/events/`, `contracts/json-schema/query-payloads.md`,
+> `crates/ipc-server`, `crates/common`, `crates/configuration`); the
+> "planned" wording in §§1–3 is the original direction record. The
+> graph-first contract (§5) is implemented on
+> `feature/graph-first-ux`.
 
 ## 1. IPC contract — planned (MVP)
 
@@ -77,3 +84,29 @@ confidence/attribution quality, evidence reference, normalized payload.
   are never broken silently.
 - Contract tests (see `TEST_STRATEGY.md`) pin compatibility for every
   supported version pair.
+
+## 5. Graph contract — implemented (graph-first redesign)
+
+- **Types:** `GraphEntity`, `GraphRelationship`, `GraphNeighborhood`,
+  `GraphNeighborhoodRequest`, `GraphEntityKind`,
+  `GraphRelationshipKind` in `crates/common/src/graph.rs`. Kinds are
+  enums; no loose-record core contract. `attributes` is the only
+  extensible part, with per-kind fields documented in
+  `docs/GRAPH_ENTITY_VISUAL_MAPPING.md`.
+- **Query:** `graph_neighborhood` over the existing IPC query channel.
+  `QueryRequest` protobuf fields 8–12 (`center_entity_id`, `depth`,
+  `relationship_kinds`, `entity_kinds`, `at_ms`) are additive;
+  protocol version stays 2 and mixed-version handshake behavior is
+  unchanged (a v1 client is still rejected explicitly; a v2 client
+  that never sets the new fields is unaffected). `limit` reuses
+  field 6 with graph semantics (default 100, hard cap 1000,
+  depth default 1 / max 3 — named constants in `ei-common`).
+- **Semantics:** device root + derived group entities
+  (`is_group`/`member_count`), scoped child/network/files groups,
+  PID-supported service hosting, file edges only with reliable
+  attribution, correctly scoped resource nodes, historical `at_ms`
+  via temporal validity, exact truncation counts. Wire shape and id
+  conventions: `contracts/json-schema/query-payloads.md`
+  (`graph_neighborhood`).
+- **Compatibility:** additive only. Existing query kinds, collectors,
+  event store, IPC security and chunked responses are preserved.
