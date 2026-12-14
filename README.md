@@ -1,7 +1,6 @@
 # Endpoint Intelligence
 
-**Windows Endpoint Intelligence Platform** — مراقبة وتحليل سلوك الجهاز
-(monitoring and analysing device behaviour).
+**Windows Endpoint Intelligence Platform** — (monitoring and analysing device behaviour).
 
 Endpoint Intelligence is an open-source platform for understanding what a
 Windows 11 machine is actually doing: which processes ran, what spawned what,
@@ -49,10 +48,10 @@ The agreed UI reference is the English ribbon workspace in
 mockup 01 as the RTL reference: a process graph
 (parent → child), per-process CPU/RAM/Disk sparklines, connections / files /
 resources / protocols panels for the selected process, and an activity
-timeline with playback. Top-level tabs: العمليات (Processes), الشبكة (Network),
-الملفات (Files), الزمن (Time), التحقيق (Investigation), التحكم (Control).
+timeline with playback. Top-level tabs: Processes, Network,
+Files, Time, Investigation, Control.
 
-![Endpoint Intelligence process graph mockup](docs/mockups/01-process-graph.png)
+![Endpoint Intelligence process graph mockup](docs/mockups/01-process-graph.png-)
 
 The mockup is a visual contract for layout and information design. Values shown
 in it are illustrative mock data, not captured telemetry. No screen may ship
