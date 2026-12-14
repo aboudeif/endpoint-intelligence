@@ -1,13 +1,18 @@
-## Endpoint Intelligence 0.1.0-alpha.1 (Windows x64)
+## Endpoint Intelligence 0.1.0-alpha.2 (Windows x64)
 
 Downloadable alpha: Windows Service + desktop app in one zip, so the
 product can be tried on a real Windows 11 machine without building from
 source.
 
-**Fix in alpha.1:** the v0.1.0-alpha desktop exe loaded the Vite dev
-server URL and showed "localhost refused to connect". The release build
-now embeds the frontend (Tauri custom-protocol), with CI guards against
-regression. **Do not use v0.1.0-alpha; it is superseded by this
+**Fix in alpha.2:** in alpha.1 the desktop loaded but every service
+connection was dropped during authentication ("Service unavailable …
+os error 233"): the service impersonated the pipe client before
+reading any data, which Windows refuses (0x80070558). Authentication
+now happens after the handshake frame is read, the desktop client
+requests impersonation-level SQOS, and a windows-CI smoke test starts
+the real service and completes handshake + query. Alpha.1 also fixed
+the v0.1.0-alpha "localhost refused to connect" desktop.
+**Do not use v0.1.0-alpha or v0.1.0-alpha.1; superseded by this
 release.** Run instructions (Arabic + English) are in `README-RUN.md`
 inside the zip: **console mode first, no install**.
 

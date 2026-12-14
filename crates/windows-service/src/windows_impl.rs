@@ -147,9 +147,9 @@ fn create_pipe_instance(pipe_name: &str) -> ServiceResult<PipeHandle> {
 /// group membership to a role. Administrators/System → Admin; any other
 /// authenticated interactive user → Reader (control requires Admin, so a
 /// plain desktop user can observe but not control — plan §13.4).
-fn authenticate_client(pipe: &PipeHandle) -> ServiceResult<(Role, String)> {
+fn authenticate_client(pipe: HANDLE) -> ServiceResult<(Role, String)> {
     // SAFETY: pipe is connected; impersonation is reverted on every path.
-    unsafe { ImpersonateNamedPipeClient(pipe.0) }
+    unsafe { ImpersonateNamedPipeClient(pipe) }
         .map_err(|e| msg_err("ImpersonateNamedPipeClient", e))?;
     let result = client_role_and_name();
     // SAFETY: reverting our own impersonation.
@@ -278,20 +278,34 @@ pub fn serve(
                 continue;
             }
         }
-        let (role, actor) = match authenticate_client(&pipe) {
-            Ok(pair) => pair,
-            Err(e) => {
-                tracing::warn!(error = %e, "pipe client authentication failed; disconnecting");
-                continue;
-            }
-        };
-        tracing::info!(actor = %actor, role = role.as_str(), "IPC client connected");
         let runtime = runtime.clone();
         let max_frame = config.ipc_max_message_bytes;
         let rate = config.ipc_rate_limit_per_sec;
         client_threads.push(std::thread::spawn(move || {
             let mut pipe = pipe;
-            serve_connection(&mut pipe, &runtime, role, &actor, max_frame, rate);
+            // Authentication is deferred until serve_connection has read
+            // the first (handshake) frame: ImpersonateNamedPipeClient
+            // fails with 0x80070558 before any data has been read from
+            // the pipe. On authentication failure the client keeps the
+            // least-privilege Reader role (the pipe ACL already limits
+            // who can connect; control still requires Admin).
+            let handle = pipe.0;
+            serve_connection(
+                &mut pipe,
+                &runtime,
+                move || match authenticate_client(handle) {
+                    Ok(pair) => pair,
+                    Err(e) => {
+                        tracing::warn!(
+                            error = %e,
+                            "pipe client authentication failed; continuing as Reader"
+                        );
+                        (Role::Reader, "unknown-client".to_string())
+                    }
+                },
+                max_frame,
+                rate,
+            );
         }));
         client_threads.retain(|t| !t.is_finished());
     }

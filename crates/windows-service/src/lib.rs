@@ -186,16 +186,24 @@ fn install_ctrlc_handler(stop: Arc<AtomicBool>) {
 /// Shared per-connection IPC dispatch: handshake first, then authorized,
 /// rate-limited query/health/subscribe/control frames. Transport-agnostic
 /// (any Read+Write), so it is unit-tested over in-memory pipes.
+///
+/// `authenticate` is invoked only AFTER the first frame has been read:
+/// Windows refuses ImpersonateNamedPipeClient before the server has read
+/// data from the pipe (0x80070558, "Unable to impersonate using a named
+/// pipe until data has been read from that pipe") — authenticating in the
+/// accept loop disconnected every client in alpha.1.
 pub fn serve_connection<S: Read + Write>(
     stream: &mut S,
     runtime: &Arc<Mutex<AgentRuntime>>,
-    role: Role,
-    actor: &str,
+    authenticate: impl FnOnce() -> (Role, String),
     max_frame_bytes: usize,
     rate_limit_per_sec: u32,
 ) {
     let mut limiter = RateLimiter::new(rate_limit_per_sec);
     let mut handshaken = false;
+    let mut authenticate = Some(authenticate);
+    let mut role = Role::Reader;
+    let mut actor = String::from("unauthenticated");
     loop {
         let envelope = match read_frame(stream, max_frame_bytes) {
             Ok(Some(envelope)) => envelope,
@@ -205,6 +213,13 @@ pub fn serve_connection<S: Read + Write>(
                 return;
             }
         };
+        if let Some(authenticate) = authenticate.take() {
+            let (authenticated_role, authenticated_actor) = authenticate();
+            role = authenticated_role;
+            actor = authenticated_actor;
+            tracing::info!(actor = %actor, role = role.as_str(), "IPC client authenticated");
+        }
+        let actor = actor.as_str();
         if !limiter.allow(ei_telemetry::now_ms()) {
             tracing::warn!(actor, "IPC rate limit exceeded; closing connection");
             return;
@@ -507,8 +522,7 @@ mod tests {
         serve_connection(
             &mut duplex,
             &runtime,
-            Role::Reader,
-            "tester",
+            || (Role::Reader, "tester".to_string()),
             1_000_000,
             100,
         );

@@ -77,3 +77,14 @@ this file is the history behind it.
   crate; workflow builds it explicitly; CI config guard + binary
   devUrl-string guard added; republished as v0.1.0-alpha.1.
 - **Open:** Abdullah re-download + real-Windows verification.
+
+## 2026-12-14 — Alpha.2 fix (pipe authentication before read)
+
+- **Incident:** alpha.1 UI loaded but service unavailable, os error
+  233 on handshake read. Service console showed every client failing
+  ImpersonateNamedPipeClient (0x80070558: impersonation before reading
+  pipe data). Code bug, not a user step.
+- **Fix:** authenticate after first frame read in serve_connection;
+  Reader fallback on auth failure; desktop SQOS impersonation flags;
+  windows-CI pipe smoke test (console service + handshake + query).
+- **Open:** Abdullah re-download alpha.2 + real-Windows verification.

@@ -62,12 +62,20 @@ mod pipe_client {
     use serde_json::{json, Value};
     use std::fs::OpenOptions;
     use std::io::{Read, Write};
+    use std::os::windows::fs::OpenOptionsExt;
+
+    /// CreateFile flags for named-pipe clients: SECURITY_SQOS_PRESENT |
+    /// SECURITY_IMPERSONATION, so the service may impersonate this client
+    /// to map its token to a role (plan §13.4). Without these the server
+    /// only gets an anonymous token.
+    const PIPE_CLIENT_SQOS_FLAGS: u32 = 0x0010_0000 | 0x0002_0000;
 
     /// Opens the pipe and performs the protocol handshake.
     fn connect(config: &ei_configuration::AppConfig) -> Result<impl Read + Write, Value> {
         let mut pipe = OpenOptions::new()
             .read(true)
             .write(true)
+            .custom_flags(PIPE_CLIENT_SQOS_FLAGS)
             .open(&config.pipe_name)
             .map_err(|err| {
                 unavailable(format!(

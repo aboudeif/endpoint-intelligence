@@ -11,6 +11,7 @@ use ei_ipc_server::{
     HandshakeResponse, QueryRequest, QueryResponse, PROTOCOL_VERSION,
 };
 use std::fs::OpenOptions;
+use std::os::windows::fs::OpenOptionsExt;
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -26,8 +27,16 @@ impl Drop for ServiceGuard {
     }
 }
 
+/// Same SQOS flags the desktop shell uses (SECURITY_SQOS_PRESENT |
+/// SECURITY_IMPERSONATION) so server impersonation is exercised.
+const PIPE_CLIENT_SQOS_FLAGS: u32 = 0x0010_0000 | 0x0002_0000;
+
 fn connect(pipe_name: &str) -> std::io::Result<impl Read + Write> {
-    OpenOptions::new().read(true).write(true).open(pipe_name)
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(PIPE_CLIENT_SQOS_FLAGS)
+        .open(pipe_name)
 }
 
 #[test]

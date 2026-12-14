@@ -65,3 +65,28 @@ if the built desktop exe contains the devUrl string. Republished as
 prerelease **v0.1.0-alpha.1**; v0.1.0-alpha desktop is broken and
 superseded. Real-Windows verification still pending Abdullah's rerun
 (console mode first; service install only with explicit approval).
+
+## Alpha.2 fix — pipe authentication before read (2026-12-14)
+
+Abdullah's alpha.1 screenshot: UI loads, but "Service unavailable …
+handshake read failed: io error: No process is on the other end of
+the pipe. (os error 233)", zero entities. His service console
+screenshot proved the service was running and listening, and every
+client failed authentication: "ImpersonateNamedPipeClient: Unable to
+impersonate using a named pipe until data has been read from that
+pipe. (0x80070558)". Root cause (code bug, not a user step): the
+accept loop impersonated the client before reading anything; Windows
+requires the server to read from the pipe first, so every connection
+was disconnected before the handshake response.
+
+Fix: authentication is deferred into `serve_connection` and runs
+after the first (handshake) frame is read; on authentication failure
+the client continues as least-privilege Reader (pipe ACL still gates
+connection; control requires Admin). The desktop client now opens
+the pipe with SECURITY_SQOS_PRESENT | SECURITY_IMPERSONATION so its
+token can be mapped to a role. A windows-CI integration smoke test
+(`crates/windows-service/tests/pipe_smoke.rs`) spawns the real
+service binary in console mode and completes handshake + status
+query over the named pipe — the path that had never been exercised
+end to end. Republished as prerelease **v0.1.0-alpha.2**; alpha and
+alpha.1 superseded.
