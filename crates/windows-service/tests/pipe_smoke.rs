@@ -11,8 +11,8 @@ use ei_ipc_server::{
     HandshakeResponse, QueryRequest, QueryResponse, PROTOCOL_VERSION,
 };
 use std::fs::OpenOptions;
-use std::os::windows::fs::OpenOptionsExt;
 use std::io::{Read, Write};
+use std::os::windows::fs::OpenOptionsExt;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -102,7 +102,11 @@ fn console_service_handshake_and_query_over_named_pipe() {
         .expect("service closed pipe during handshake");
     assert_eq!(envelope.kind, message_kinds::HANDSHAKE_RESPONSE);
     let response: HandshakeResponse = decode_payload(&envelope).expect("handshake decode");
-    assert!(response.accepted, "handshake rejected: {}", response.message);
+    assert!(
+        response.accepted,
+        "handshake rejected: {}",
+        response.message
+    );
 
     // One real query over the same connection.
     write_message(
