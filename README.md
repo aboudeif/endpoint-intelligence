@@ -14,10 +14,14 @@ Project ID: **OSP-2026-006** (open-source manager registry).
 Repository: `aboudeif/endpoint-intelligence` (public).
 License: **Apache-2.0**.
 
-> **Governing document:** [`docs/SOURCE_OF_TRUTH.md`](docs/SOURCE_OF_TRUTH.md)
+> **Governing documents:** [`docs/SOURCE_OF_TRUTH.md`](docs/SOURCE_OF_TRUTH.md)
 > — the comprehensive plan pinned by Abdullah on 2026-12-13 as the source of
-> truth for this project. It supersedes earlier directive summaries where
-> they differ. The mockup in `docs/mockups/` is the visual contract.
+> truth for this project — and, for UX, the graph-first redesign approved
+> 2026-12-14: [`docs/UX_DESIGN_SPEC.md`](docs/UX_DESIGN_SPEC.md),
+> [`docs/GRAPH_NAVIGATION_MODEL.md`](docs/GRAPH_NAVIGATION_MODEL.md),
+> [`docs/GRAPH_ENTITY_VISUAL_MAPPING.md`](docs/GRAPH_ENTITY_VISUAL_MAPPING.md).
+> The earlier dashboard mockups in `docs/mockups/` are superseded
+> (historical references only).
 
 ## Status: implementation round 1 landed — real-Windows verification pending
 
@@ -41,21 +45,18 @@ unsigned (see `infrastructure/signing/`).
 
 Current state is tracked in [docs/EXECUTION_STATE.md](docs/EXECUTION_STATE.md).
 
-## Visual direction
+## Visual direction — graph-first
 
-The agreed UI reference is the English ribbon workspace in
-`docs/mockups/02-main-workspace.png`, with the Arabic RTL interface of
-mockup 01 as the RTL reference: a process graph
-(parent → child), per-process CPU/RAM/Disk sparklines, connections / files /
-resources / protocols panels for the selected process, and an activity
-timeline with playback. Top-level tabs: Processes, Network,
-Files, Time, Investigation, Control.
-
-![Endpoint Intelligence process graph mockup]()
-
-The mockup is a visual contract for layout and information design. Values shown
-in it are illustrative mock data, not captured telemetry. No screen may ship
-with fake functionality: a visible control must do real work or not be shown.
+The graph is the application: a focused entity in the center, its
+direct neighbors around it, click any node to enter its topology,
+Back restores the previous graph exactly. No permanent sidebar,
+inspector, tables, dashboard panels, or persistent AI/timeline
+panels. Minimal header (Back, breadcrumb, Live, search, settings),
+full-window canvas, compact bottom toolbar. Clean white,
+Apple-inspired minimalism; English primary, Arabic RTL supported.
+See `docs/UX_DESIGN_SPEC.md`. No screen may ship with fake
+functionality: a visible control must do real work or not be shown,
+and values come from real collector payloads, never mock data.
 
 ## Architecture summary
 

@@ -268,3 +268,100 @@ audit-logged):
 `ControlResponse.result_json` is `{"applied": true, "detail": "..."}` on
 success; on failure `ok` is `false` and `error` explains why (including
 "approval required" and "control is disabled").
+
+### `graph_neighborhood`
+Generic graph exploration (graph-first plan §8). Request fields are
+the additive `QueryRequest` protobuf fields 8–12 (protocol v2
+unchanged; older clients never set them):
+
+| Field | Meaning |
+| --- | --- |
+| `center_entity_id` | Exact entity id to center; empty or `"device"` = Device/host root (`host:<host_id>`) |
+| `depth` | BFS depth; `0` = default `1`, maximum `3` (deeper is an error) |
+| `relationship_kinds` | Filter, e.g. `["CONNECTS_TO"]`; empty = no filter |
+| `entity_kinds` | Filter, e.g. `["connection"]`; empty = no filter; center is exempt |
+| `at_ms` | Historical instant (epoch ms); `0` = live |
+| `limit` | Max neighbor entities returned (center excluded); `0` = default `100`, hard cap `1000` |
+
+Unknown center entities and unknown filter kinds are errors
+(`ok: false`), never empty-but-successful payloads. Grouping rule:
+expanding a process represents child processes / connections /
+attributed files by scoped group nodes (`group:child_processes:<id>`,
+`group:network:<id>`, `group:files:<id>`); expanding a group lists its
+members. Filtering by a member entity kind, or by relationship kinds
+excluding `CONTAINS`, reaches members directly. Entity id shapes:
+`host:<host_id>`, `group:processes|network|files|services`,
+`group:<kind>:<scope-entity-id>`, `service:<name>`, `file:<path>`,
+`endpoint:<address>:<port>`, `resource:<scope-kind>:<scope-entity-id>`;
+process/connection ids are the stored instance/connection ids. Ids are
+opaque: navigate by exact returned ids, never reconstruct from PIDs.
+
+Response (`GraphNeighborhood`, typed in `ei-common`; `entities`
+excludes the center):
+
+```json
+{
+  "center": {
+    "id": "proc-4212-1735689600000", "kind": "process_instance",
+    "label": "chrome.exe",
+    "attributes": { "pid": 4212, "status": "running",
+      "cpu_percent": 12.0, "memory_bytes": 1503238553,
+      "disk_read_bps": 12582912, "disk_write_bps": 3145728,
+      "net_rx_bps": 15309209, "net_tx_bps": 4089446,
+      "thread_count": 42, "started_at": 1735689600000,
+      "exited_at": null },
+    "status": "running", "attribution": null, "confidence": null,
+    "is_group": false, "member_count": null
+  },
+  "entities": [
+    { "id": "group:network:proc-4212-1735689600000", "kind": "group",
+      "label": "Network",
+      "attributes": { "group_kind": "network",
+        "member_kind": "connection", "member_count": 7,
+        "scope_entity_id": "proc-4212-1735689600000",
+        "is_group": true, "protocols": ["tcp", "udp"] },
+      "status": null, "attribution": null, "confidence": null,
+      "is_group": true, "member_count": 7 }
+  ],
+  "relationships": [
+    { "id": "rel:contains:proc-4212-1735689600000->group:network:proc-4212-1735689600000",
+      "from": "proc-4212-1735689600000",
+      "to": "group:network:proc-4212-1735689600000",
+      "kind": "CONTAINS", "valid_from": null, "valid_to": null,
+      "observed_at": 1735689660000, "confidence": 1.0,
+      "attribution_method": "derived_grouping",
+      "source_event_id": null }
+  ],
+  "counts": { "entities": 1, "kind:group": 1, "omitted_neighbors": 0,
+    "relationships": 1, "returned_neighbors": 1, "total_neighbors": 1 },
+  "truncated": false, "generated_at": 1735689660000,
+  "depth": 1, "at_ms": null, "limit": 100
+}
+```
+
+- `GraphEntity.kind` is one of the typed kinds: `host`,
+  `process_instance`, `executable`, `thread`, `module`, `handle`,
+  `memory_region`, `file`, `registry_key`, `service`, `driver`,
+  `device`, `network_interface`, `socket`, `connection`,
+  `network_flow`, `dns_observation`, `network_endpoint`,
+  `packet_observation`, `resource`, `event`, `group` (plus retained
+  `detection`, `investigation`, `policy`, `evidence`, `collector`).
+  `status`/`attribution`/`confidence` are `null` when unknown.
+  `is_group`/`member_count` mark derived UI groupings; `member_count`
+  is the true total even when member listing is truncated.
+- `GraphRelationship.kind` is an uppercase typed kind (`PARENT_OF`,
+  `CONNECTS_TO`, `READS_FILE`, `WRITES_FILE`, `MODIFIES_REGISTRY`,
+  `LOADS_MODULE`, `OWNS_HANDLE`, `USES_SERVICE`, `HOSTS_SERVICE`,
+  `DEPENDS_ON`, `CONSUMES_RESOURCE`, `OBSERVED_IN`,
+  `CORRELATED_WITH`, `CONTAINS`, ...). `CONTAINS` is derived grouping
+  only. Inferred edges carry `confidence < 1.0` and their
+  `attribution_method`.
+- `counts`: `entities`, `relationships`, `total_neighbors`
+  (discovered before the limit), `returned_neighbors`,
+  `omitted_neighbors`, and `kind:<entity_kind>` per returned kind.
+  `truncated` is true exactly when `omitted_neighbors > 0`.
+- `at_ms` reconstructs from temporal validity; current-snapshot data
+  (service inventory, resource values) is not presented at past
+  instants, and group counts are recomputed for the instant.
+- Transport chunking (protocol v2) is unchanged and orthogonal: the
+  neighborhood itself is semantically bounded by `limit`.

@@ -195,3 +195,37 @@ Depends on: service runtime, UI.
   CI cannot prove.
 
 Depends on: everything (gates everything).
+
+## Graph-First UX Redesign (2026-12-14, branch `feature/graph-first-ux`)
+
+Supersedes the dashboard/ribbon visual contract (see
+`UX_DESIGN_SPEC.md`); backend capabilities are preserved, table-first
+paths are removed from the primary experience. Dependency order:
+
+- [x] A — UX contract docs (design spec, navigation model, entity
+  visual mapping; old mockups marked superseded).
+- [x] B — Typed graph contracts (`GraphEntity`/`GraphRelationship`/
+  `GraphNeighborhood` in `ei-common`, query-payload contract,
+  contract registry §5).
+- [x] C — `graph_neighborhood` backend (device root, groups, scoped
+  child/network/files groups, PID-supported services, honest file
+  attribution, scoped resources, `at_ms`, bounded limit/truncation,
+  additive protobuf fields; protocol v2 chunking preserved).
+- [ ] D — Navigation state machine (stack, Back exact-restore,
+  breadcrumb, camera/filter/cursor preservation, search navigation).
+- [ ] E — Generic graph canvas (centered focus, typed nodes/edges,
+  group expansion, bounded stable layout).
+- [ ] F — Process graph (device root, process node, parent/children,
+  PID-safe identity, resources).
+- [ ] G — Network graph (connection groups, endpoints, DNS when
+  available, flow/packet exploration when enabled).
+- [ ] H — File & service graph (real entities, unknown-attribution
+  handling).
+- [ ] I — Timeline integration (compact time rail, Subscribe,
+  playback, historical restoration, event-to-node linking).
+- [ ] J — AI contextual actions (graph-aware context, evidence-backed
+  prompts, consent enforcement).
+- [ ] K — Legacy UI cleanup (tables/panels/ribbon out of the primary
+  experience, translations, docs).
+- [ ] L — Verification (unit/component/integration, 2,500-process
+  stress, §16 acceptance, Windows CI, real-Windows checks).

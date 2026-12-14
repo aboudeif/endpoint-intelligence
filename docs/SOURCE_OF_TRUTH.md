@@ -1888,3 +1888,29 @@ Every completed work unit must report:
 - Next Ready Tasks
 
 The ultimate goal is not to build another system monitor. It is to build a visual intelligence layer that makes the behavior of an entire Windows endpoint understandable, searchable, explainable, and historically traceable.
+
+---
+
+## Graph-First UX Supersession Note (2026-12-14)
+
+The comprehensive plan above remains the governing source of truth for
+product scope, architecture, collectors, security, and engineering
+rules, and is preserved verbatim. One part is superseded: the
+dashboard-oriented visual contract (ribbon workspace, permanent
+details/inspector panel, table-first views, persistent AI/timeline
+panels, and the mockups in `docs/mockups/`, now historical references
+only).
+
+The active UX contract is the graph-first redesign approved by
+Abdullah on 2026-12-14: one graph, one focused entity, direct
+relationships, progressive exploration, one Back button. It is
+specified in `docs/UX_DESIGN_SPEC.md`,
+`docs/GRAPH_NAVIGATION_MODEL.md`, and
+`docs/GRAPH_ENTITY_VISUAL_MAPPING.md`, implemented on branch
+`feature/graph-first-ux` (Tasks A–L: UX contract, typed graph
+contracts, `graph_neighborhood` backend, navigation state machine,
+generic graph canvas, process/network/file/service graphs, timeline
+and AI as contextual tools, legacy UI cleanup, verification). Where
+the plan above describes the old workspace layout, the graph-first
+specs win; everywhere else the plan above still governs. No merge to
+`main` without Abdullah's visual approval.

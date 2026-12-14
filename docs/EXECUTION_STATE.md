@@ -39,3 +39,20 @@ Development VM is Linux: Windows Service, ETW, IP Helper, and WFP cannot run
 or be verified there. Verification path is GitHub Actions `windows-latest`
 CI + a real Windows 11 machine. See `KNOWN_ISSUES.md`.
 
+
+## Graph-first redesign (2026-12-14, branch `feature/graph-first-ux`)
+
+- Abdullah approved the graph-first UX redesign and continuing work
+  on this repo (2026-12-14 11:07 EET, despite the execution-risk
+  notice on the fresh clone — noted, continuing per approval).
+  No merge to `main` without his visual approval; alpha.7 prerelease
+  is cut from the branch when verification passes.
+- Visual contract: `UX_DESIGN_SPEC.md` + `GRAPH_NAVIGATION_MODEL.md`
+  + `GRAPH_ENTITY_VISUAL_MAPPING.md`; dashboard mockups superseded.
+- Tasks A–C (UX docs, typed graph contracts, `graph_neighborhood`
+  backend with device/groups/scoped groups, `at_ms`, bounded
+  limit/truncation, additive protobuf fields, protocol v2 preserved)
+  implemented with Rust tests incl. 2,500-process bounded/chunked
+  neighborhood. Tasks D–L (frontend navigation/canvas/graphs,
+  timeline, AI, cleanup, verification) follow in dependency order —
+  see `IMPLEMENTATION_BACKLOG.md`.

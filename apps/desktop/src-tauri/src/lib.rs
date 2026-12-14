@@ -98,6 +98,19 @@ mod pipe_client {
         operation(guard.as_mut().expect("pipe client initialized"))
     }
 
+    fn string_list(value: Option<&Value>) -> Vec<String> {
+        value
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub fn query(config: &ei_configuration::AppConfig, kind: &str, params: &Value) -> Value {
         if kind == AI_ASK_KIND {
             // Forward as a control action; wrap the result as a query payload.
@@ -132,6 +145,16 @@ mod pipe_client {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string(),
+            // graph_neighborhood params (graph-first plan §8).
+            center_entity_id: params
+                .get("center_entity_id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            depth: params.get("depth").and_then(Value::as_u64).unwrap_or(0) as u32,
+            relationship_kinds: string_list(params.get("relationship_kinds")),
+            entity_kinds: string_list(params.get("entity_kinds")),
+            at_ms: params.get("at_ms").and_then(Value::as_i64).unwrap_or(0),
         };
         let response: QueryResponse = match with_client(config, |client| {
             client.request(

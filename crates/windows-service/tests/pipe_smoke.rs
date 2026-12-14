@@ -17,7 +17,9 @@
 //! responses above that old cap through the same refresh cycle.
 #![cfg(windows)]
 
-use ei_common::{Attribution, ConnectionRecord, EventEnvelope, ProcessInstance};
+use ei_common::{
+    Attribution, ConnectionRecord, EventEnvelope, ProcessInstance, DEFAULT_GRAPH_NEIGHBORHOOD_LIMIT,
+};
 use ei_configuration::{
     DEFAULT_IPC_MAX_MESSAGE_BYTES, DEFAULT_IPC_MAX_RESPONSE_BYTES,
     DEFAULT_IPC_RECONNECT_INITIAL_DELAY_MS, DEFAULT_IPC_RECONNECT_MAX_DELAY_MS,
@@ -88,6 +90,11 @@ fn query_with_instance(
                 until_ms: 0,
                 limit: 0,
                 search: String::new(),
+                center_entity_id: String::new(),
+                depth: 0,
+                relationship_kinds: Vec::new(),
+                entity_kinds: Vec::new(),
+                at_ms: 0,
             },
             message_kinds::QUERY_RESPONSE,
         )
@@ -97,6 +104,31 @@ fn query_with_instance(
     let payload: serde_json::Value = serde_json::from_str(&response.payload_json)
         .unwrap_or_else(|err| panic!("{kind} payload is not JSON: {err}"));
     assert!(payload.is_object(), "{kind} payload must be a JSON object");
+    response
+}
+
+fn graph_query(client: &mut PipeClient, request_id: &str, center_entity_id: &str) -> QueryResponse {
+    let response: QueryResponse = client
+        .request(
+            message_kinds::QUERY_REQUEST,
+            &QueryRequest {
+                request_id: request_id.to_string(),
+                kind: query_kinds::GRAPH_NEIGHBORHOOD.to_string(),
+                process_instance_id: String::new(),
+                since_ms: 0,
+                until_ms: 0,
+                limit: 0,
+                search: String::new(),
+                center_entity_id: center_entity_id.to_string(),
+                depth: 0,
+                relationship_kinds: Vec::new(),
+                entity_kinds: Vec::new(),
+                at_ms: 0,
+            },
+            message_kinds::QUERY_RESPONSE,
+        )
+        .unwrap_or_else(|err| panic!("graph_neighborhood over persistent pipe failed: {err}"));
+    assert!(response.ok, "graph_neighborhood failed: {}", response.error);
     response
 }
 
@@ -253,6 +285,11 @@ fn console_service_desktop_client_refresh_over_persistent_pipe() {
                 until_ms: 0,
                 limit: 0,
                 search: String::new(),
+                center_entity_id: String::new(),
+                depth: 0,
+                relationship_kinds: Vec::new(),
+                entity_kinds: Vec::new(),
+                at_ms: 0,
             },
             message_kinds::QUERY_RESPONSE,
         ) {
@@ -333,6 +370,41 @@ fn console_service_desktop_client_refresh_over_persistent_pipe() {
     assert!(
         payload(&details).get("process").is_some(),
         "process_details payload must carry the process record"
+    );
+
+    // Graph-first neighborhood at the same synthetic scale: the device
+    // root is small, and expanding the Processes group is bounded by
+    // the graph limit with honest truncation counts — never a
+    // 2,500-node payload.
+    let root = payload(&graph_query(&mut client, "smoke-graph-root", ""));
+    assert_eq!(root["center"]["kind"], "host");
+    let processes_group = root["entities"]
+        .as_array()
+        .expect("root entities")
+        .iter()
+        .find(|e| e["id"] == "group:processes")
+        .expect("device root must carry the Processes group")
+        .clone();
+    assert!(
+        processes_group["member_count"].as_u64().unwrap_or(0) >= SYNTHETIC_PROCESS_COUNT as u64,
+        "Processes group must report the true member count"
+    );
+    let members = payload(&graph_query(
+        &mut client,
+        "smoke-graph-processes",
+        "group:processes",
+    ));
+    assert_eq!(members["truncated"], true);
+    assert_eq!(
+        members["entities"]
+            .as_array()
+            .expect("member entities")
+            .len(),
+        DEFAULT_GRAPH_NEIGHBORHOOD_LIMIT
+    );
+    assert!(
+        members["counts"]["total_neighbors"].as_u64().unwrap_or(0) > SYNTHETIC_PROCESS_COUNT as u64,
+        "neighborhood counts must report the pre-limit total"
     );
 
     // Normal client shutdown must be a clean server-side disconnect, not

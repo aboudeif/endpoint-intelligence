@@ -499,6 +499,11 @@ mod tests {
                 until_ms: 0,
                 limit: 0,
                 search: String::new(),
+                center_entity_id: String::new(),
+                depth: 0,
+                relationship_kinds: Vec::new(),
+                entity_kinds: Vec::new(),
+                at_ms: 0,
             },
             1_000_000,
         )

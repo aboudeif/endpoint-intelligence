@@ -83,6 +83,22 @@ pub struct QueryRequest {
     pub limit: u32,
     #[prost(string, tag = "7")]
     pub search: String,
+    // -- graph_neighborhood fields (additive, protocol v2 unchanged) --
+    /// Center entity id; empty or "device" = device/host root.
+    #[prost(string, tag = "8")]
+    pub center_entity_id: String,
+    /// BFS depth; 0 = default (1), maximum enforced server-side.
+    #[prost(uint32, tag = "9")]
+    pub depth: u32,
+    /// Relationship-kind filter; empty = no filter.
+    #[prost(string, repeated, tag = "10")]
+    pub relationship_kinds: Vec<String>,
+    /// Entity-kind filter; empty = no filter.
+    #[prost(string, repeated, tag = "11")]
+    pub entity_kinds: Vec<String>,
+    /// Historical instant (epoch ms); 0 = live.
+    #[prost(int64, tag = "12")]
+    pub at_ms: i64,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -207,6 +223,7 @@ pub mod query_kinds {
     pub const AI_STATUS: &str = "ai_status";
     pub const POLICIES: &str = "policies";
     pub const SEARCH: &str = "search";
+    pub const GRAPH_NEIGHBORHOOD: &str = "graph_neighborhood";
 }
 
 pub const QUERY_KINDS: &[&str] = &[
@@ -224,6 +241,7 @@ pub const QUERY_KINDS: &[&str] = &[
     query_kinds::AI_STATUS,
     query_kinds::POLICIES,
     query_kinds::SEARCH,
+    query_kinds::GRAPH_NEIGHBORHOOD,
 ];
 
 pub fn is_valid_query_kind(kind: &str) -> bool {
@@ -952,6 +970,11 @@ mod tests {
             until_ms: 200,
             limit: 50,
             search: String::new(),
+            center_entity_id: String::new(),
+            depth: 0,
+            relationship_kinds: Vec::new(),
+            entity_kinds: Vec::new(),
+            at_ms: 0,
         };
         let mut wire = Vec::new();
         write_message(
@@ -1143,7 +1166,7 @@ mod tests {
 
     #[test]
     fn query_kinds_are_the_documented_set() {
-        assert_eq!(QUERY_KINDS.len(), 14);
+        assert_eq!(QUERY_KINDS.len(), 15);
         for kind in QUERY_KINDS {
             assert!(is_valid_query_kind(kind));
         }

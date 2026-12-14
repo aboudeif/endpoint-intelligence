@@ -76,6 +76,10 @@ pub struct EventFilter {
     pub process_instance_id: Option<String>,
     pub event_type: Option<String>,
     pub limit: Option<usize>,
+    /// Newest first instead of timeline order, for bounded
+    /// most-recent scans (e.g. file graph construction).
+    #[serde(default)]
+    pub newest_first: bool,
 }
 
 impl EventFilter {
@@ -224,7 +228,11 @@ impl EventStore {
             sql.push_str(" AND event_type = ?");
             args.push(Box::new(kind.clone()));
         }
-        sql.push_str(" ORDER BY occurred_at ASC, event_id ASC LIMIT ?");
+        sql.push_str(if filter.newest_first {
+            " ORDER BY occurred_at DESC, event_id DESC LIMIT ?"
+        } else {
+            " ORDER BY occurred_at ASC, event_id ASC LIMIT ?"
+        });
         args.push(Box::new(filter.effective_limit() as i64));
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(

@@ -30,7 +30,7 @@ message HandshakeResponse {
 
 // kind is one of: status, topology, process_details, timeline, connections,
 // files, registry, services, resources, detections, investigations,
-// ai_status, policies, search.
+// ai_status, policies, search, graph_neighborhood.
 // Payload JSON shapes: contracts/json-schema/query-payloads.md.
 message QueryRequest {
   string request_id = 1;
@@ -44,6 +44,18 @@ message QueryRequest {
   uint32 limit = 6;
   // Used by kind=search.
   string search = 7;
+  // -- graph_neighborhood fields (additive; protocol v2 unchanged,
+  //    older clients simply never set them) --
+  // Center entity id; empty or "device" = device/host root.
+  string center_entity_id = 8;
+  // BFS depth; 0 = default (1), server maximum enforced.
+  uint32 depth = 9;
+  // Relationship-kind filter; empty = no filter.
+  repeated string relationship_kinds = 10;
+  // Entity-kind filter; empty = no filter.
+  repeated string entity_kinds = 11;
+  // Historical instant, epoch ms; 0 = live.
+  int64 at_ms = 12;
 }
 
 message QueryResponse {
