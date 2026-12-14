@@ -192,3 +192,14 @@ this file is the history behind it.
   Alpha.6 stays the `main` build.
 - Open: Abdullah real-Windows graph retest + visual approval; merge
   decision after that.
+
+## 2026-12-14 — Alpha.7 real-Windows screenshot in README
+
+- Abdullah tested alpha.7 on his Windows 11 machine: graph-first UI works
+  (Services neighborhood + contextual AI Help with real data). He sent an
+  anonymized/blurred screenshot and asked to update the repo README with it.
+- Added `docs/images/graph-first-services.jpg` (as provided, unedited) and
+  embedded it in README's graph-first section with an honest caption;
+  README status now states alpha.7 is on `feature/graph-first-ux` awaiting
+  explicit merge approval (`main` still alpha.6). No merge performed.
+- Open: Abdullah's explicit merge approval for `feature/graph-first-ux`.

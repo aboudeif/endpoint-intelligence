@@ -23,15 +23,17 @@ License: **Apache-2.0**.
 > The earlier dashboard mockups in `docs/mockups/` are superseded
 > (historical references only).
 
-## Status: implementation round 1 landed — real-Windows verification pending
+## Status: graph-first UX (alpha.7) on `feature/graph-first-ux` — awaiting merge approval
 
 The full workstream set A–O from the pinned plan is implemented in code:
 Rust Windows Service + agent runtime, ETW/IP Helper/WFP/packet/Sysmon/file/
 registry/system collectors, SQLite event store, DuckDB analytics + Parquet
 export, detection + investigation engines, AI orchestrator with prompt
 generator, WFP control engine with approval workflow, and the Tauri desktop
-workspace (ribbon, topology canvas, details panel, timeline dock, AI
-Insights) in Arabic and English.
+app in Arabic and English. The graph-first UX redesign (alpha.7) lives on
+the `feature/graph-first-ux` branch and is awaiting Abdullah's explicit
+approval before merging to `main` (which still carries the alpha.6 build);
+Abdullah verified alpha.7 on his real Windows 11 machine on 2026-12-14.
 
 Honest verification state: pure logic is unit-tested, the frontend is
 typechecked/tested/built, and Windows-target code is compile-checked.
@@ -54,7 +56,18 @@ inspector, tables, dashboard panels, or persistent AI/timeline
 panels. Minimal header (Back, breadcrumb, Live, search, settings),
 full-window canvas, compact bottom toolbar. Clean white,
 Apple-inspired minimalism; English primary, Arabic RTL supported.
-See `docs/UX_DESIGN_SPEC.md`. No screen may ship with fake
+See `docs/UX_DESIGN_SPEC.md`.
+
+![Graph-first exploration in alpha.7: the Services neighborhood with
+contextual AI Help open, running on a real Windows 11 machine
+(anonymized screenshot)](docs/images/graph-first-services.jpg)
+
+*Alpha.7 on a real Windows 11 machine (2026-12-14, anonymized): the
+Services graph neighborhood — focused entity in the center, direct
+neighbors around it — with the contextual AI Help sheet open. Identifiers
+and counts are blurred by the owner before publication.*
+
+No screen may ship with fake
 functionality: a visible control must do real work or not be shown,
 and values come from real collector payloads, never mock data.
 
