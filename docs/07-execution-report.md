@@ -126,3 +126,13 @@ and settings for status plus two full refresh query cycles and
 process_details, asserting real payloads, exactly one authentication,
 and no frame-error/broken-pipe log lines. Republished as prerelease
 **v0.1.0-alpha.3**; alpha, alpha.1, and alpha.2 superseded.
+Verification: main CI run 49211428064 SUCCESS (fmt, clippy, Rust tests
+including the persistent-pipe smoke test, frontend typecheck/tests/
+build); Windows build run 49212064912 SUCCESS; zip
+`endpoint-intelligence-0.1.0-alpha.3-windows-x64.zip` 6,889,875 bytes,
+SHA-256 `3da82bf7e4b70378f5fbc3befe90e5b3d0fe55ecbdf7d0296e7d85bf7d7531b2`,
+re-downloaded and matched against `SHA256SUMS.txt` and the GitHub asset
+digest. §6 compliance audit of changed files PASS (reconnect delays and
+refresh backoff centralized in configuration/constants; no unexplained
+magic numbers or hardcoded environment values).
+- **Open:** Abdullah re-download alpha.3 + real-Windows verification.

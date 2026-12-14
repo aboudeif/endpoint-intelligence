@@ -105,4 +105,8 @@ this file is the history behind it.
   failure backoff; clean disconnect handling and Win32 error codes;
   cached image identity; smoke test uses shipped client for two full
   refresh cycles and asserts one auth/no frame errors.
+- **Verified:** CI 49211428064 SUCCESS; Windows build 49212064912
+  SUCCESS; alpha.3 zip 6,889,875 bytes SHA-256
+  `3da82bf7e4b70378f5fbc3befe90e5b3d0fe55ecbdf7d0296e7d85bf7d7531b2`
+  re-download matched; alpha.2 notes marked SUPERSEDED; §6 PASS.
 - **Open:** Abdullah re-download alpha.3 + real-Windows verification.
