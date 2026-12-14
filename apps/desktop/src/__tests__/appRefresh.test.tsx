@@ -31,7 +31,7 @@ vi.mock('../api', () => ({
         host_id: 'host-1',
         profile: 'standard',
         control_enabled: false,
-        collectors: [],
+        collectors: [{ collector_id: 'process.etw', status: 'available' }],
         event_count: 0,
       }),
     topology: () =>
@@ -47,7 +47,20 @@ vi.mock('../api', () => ({
         truncated: false,
         generated_at: Date.now(),
       }),
-    timeline: () => ok({ events: [] }),
+    timeline: () =>
+      ok({
+        events: [
+          {
+            event_id: 'evt-1',
+            event_type: 'process.started',
+            occurred_at: Date.now(),
+            observed_at: Date.now(),
+            ingested_at: Date.now(),
+            entity_id: 'proc-1',
+            payload: {},
+          },
+        ],
+      }),
     connections: () => ok({ connections: [] }),
     files: () => ok({ records: [{ path: 'C:\\temp\\a.txt' }], events: [] }),
     registry: () => ok({ records: [{ key: 'HKCU\\Software\\Example' }] }),

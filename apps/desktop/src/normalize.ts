@@ -44,7 +44,7 @@ export function sanitizeProcesses(input: unknown): ProcessInstance[] {
       architecture: optionalString(record.architecture),
       image_hash: optionalString(record.image_hash),
       signer: optionalString(record.signer),
-      started_at: optionalString(record.started_at),
+      started_at: timestampString(record.started_at),
       exited_at: optionalString(record.exited_at),
       cpu_percent: finiteNumber(record.cpu_percent),
       memory_bytes: finiteNumber(record.memory_bytes),
@@ -118,6 +118,15 @@ function looseRecords(value: unknown): LooseRecord[] {
     : [];
 }
 
+function timestampString(value: unknown): string | null {
+  if (typeof value === 'string' && value.length > 0) return value;
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
+  return null;
+}
+
 function pageMetadata(value: unknown): PageMetadata | undefined {
   const page = asRecord(value);
   if (typeof page.returned !== 'number' || typeof page.limit !== 'number') return undefined;
@@ -150,7 +159,7 @@ export function normalizeStatusPayload(input: unknown): StatusPayload {
     hostname: optionalString(raw.hostname) ?? optionalString(raw.host_id) ?? '',
     profile: optionalString(raw.profile) ?? 'standard',
     collectors: looseRecords(raw.collectors).map((collector) => ({
-      name: optionalString(collector.name) ?? 'collector',
+      name: optionalString(collector.name) ?? optionalString(collector.collector_id) ?? 'collector',
       status: optionalString(collector.status) ?? 'unknown',
       detail: optionalString(collector.detail),
       last_event_at: optionalString(collector.last_event_at),
@@ -257,7 +266,7 @@ export function normalizeAiStatusPayload(input: unknown): AiStatusPayload {
   return {
     local: {
       endpoint: localEndpoint,
-      available: local.available === true || localEndpoint.length > 0,
+      available: local.available === true,
       model: optionalString(local.model),
     },
     cloud: {
@@ -289,15 +298,15 @@ export function normalizeTimelinePayload(input: unknown): TimelinePayload {
       const event = asRecord(item);
       const eventId = optionalString(event.event_id);
       const eventType = optionalString(event.event_type);
-      const occurredAt = optionalString(event.occurred_at);
+      const occurredAt = timestampString(event.occurred_at);
       if (!eventId || !eventType || !occurredAt) continue;
       events.push({
         schema_version: optionalString(event.schema_version) ?? '',
         event_id: eventId,
         event_type: eventType,
         occurred_at: occurredAt,
-        observed_at: optionalString(event.observed_at),
-        ingested_at: optionalString(event.ingested_at),
+        observed_at: timestampString(event.observed_at),
+        ingested_at: timestampString(event.ingested_at),
         source_id: optionalString(event.source_id),
         provider: optionalString(event.provider),
         host_id: optionalString(event.host_id),

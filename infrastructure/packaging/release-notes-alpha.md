@@ -1,10 +1,10 @@
-## Endpoint Intelligence 0.1.0-alpha.5 (Windows x64)
+## Endpoint Intelligence 0.1.0-alpha.6 (Windows x64)
 
 Downloadable alpha: Windows Service + desktop app in one zip, so the
 product can be tried on a real Windows 11 machine without building from
 source.
 
-**Fix in alpha.5:** alpha.4 connected cleanly on a real Windows machine
+**Fix in alpha.6:** alpha.4 connected cleanly on a real Windows machine
 (service authenticated the desktop, no IPC errors), but the desktop
 turned into a completely white frame as soon as the first refresh
 delivered real-machine data; refreshing briefly restored the shell
@@ -32,7 +32,7 @@ Topology component at 2,500-process scale, asserting bounded DOM/canvas
 and no error boundary. **Do not use v0.1.0-alpha.4 or earlier;
 superseded by this release.** Run instructions (Arabic + English) are
 in `README-RUN.md` inside the zip: **console mode first, no install**.
-Use the alpha.5 service and desktop together.
+Use the alpha.6 service and desktop together.
 
 ### Honest status
 
@@ -64,3 +64,5 @@ Use the alpha.5 service and desktop together.
 `endpoint-intelligence-installer.exe`, `README-RUN.md`, `LICENSE`,
 `manifest.json`, `SHA256SUMS.txt` (inner file hashes). Desktop app needs
 WebView2 (ships with Windows 11).
+
+Alpha.6 additionally completes the contract adapters for numeric epoch-ms event/process timestamps and collector IDs, so timeline events are preserved rather than dropped.
